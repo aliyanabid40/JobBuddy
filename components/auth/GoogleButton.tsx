@@ -57,8 +57,11 @@ export function GoogleButton({
   async function handleClick() {
     // Guard against double clicks — the button is also disabled while loading.
     if (isLoading) return;
-    setIsLoading(true);
+    
+    // Clear any previous error before starting a new attempt.
     onError?.("");
+    setIsLoading(true);
+    
     const startedAt = performance.now();
 
     // Singleton browser client (created once, reused on every click).
@@ -69,23 +72,22 @@ export function GoogleButton({
         : process.env.NEXT_PUBLIC_APP_URL || "";
 
     console.time("[oauth] signInWithOAuth");
-    const { error } = await supabase.auth.signInWithOAuth({
+    const { error, data } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
         redirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}`,
       },
     });
     console.timeEnd("[oauth] signInWithOAuth");
-    console.log(
-      `[oauth] url returned in ${Math.round(performance.now() - startedAt)}ms`
-    );
 
+    // If we have a URL to redirect to, the request was successful.
+    // We don't show an error if a redirect is happening.
     if (error) {
-      // Reset so the user can retry after a failure.
       setIsLoading(false);
       onError?.(error.message);
     }
-    // On success supabase-js redirects the browser to Google automatically.
+    // On success data.url exists and supabase-js redirects the browser automatically.
+    // The loading state stays until the page unloads/redirects.
   }
 
   return (
@@ -94,10 +96,10 @@ export function GoogleButton({
       onClick={handleClick}
       disabled={isLoading}
       aria-busy={isLoading}
-      className="w-full flex items-center justify-center gap-3 h-[52px] px-6 bg-white border border-[#E5E7EB] rounded-[12px] text-[#111827] font-medium hover:bg-[#F9FAFB] transition-all disabled:opacity-70 disabled:cursor-not-allowed"
+      className="w-full flex items-center justify-center gap-3 h-[52px] px-6 bg-card border border-border rounded-[12px] text-foreground font-medium hover:bg-muted transition-all disabled:opacity-70 disabled:cursor-not-allowed"
     >
       {isLoading ? (
-        <Loader2 className="w-[18px] h-[18px] shrink-0 animate-spin text-[#9CA3AF]" />
+        <Loader2 className="w-[18px] h-[18px] shrink-0 animate-spin text-muted-foreground" />
       ) : (
         <GoogleIcon />
       )}
