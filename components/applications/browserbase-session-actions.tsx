@@ -134,7 +134,7 @@ export function BrowserbaseSessionActions({
           className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
         >
           <ExternalLink className="size-3.5" />
-          View session replay
+          View Browserbase Session
         </a>
       ) : (
         <Button
