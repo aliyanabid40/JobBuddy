@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { signOut } from "@/features/auth/actions";
+import { middleEllipsis } from "@/lib/text/smartText";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -43,6 +44,7 @@ export function NavUser({ user }: NavUserProps) {
 
   const email = user?.email ?? "user@jobbuddy.ai";
   const fullName = user?.user_metadata?.full_name ?? email.split("@")[0];
+  const displayEmail = middleEllipsis(email, 30);
   const initials = fullName
     .split(" ")
     .map((n) => n[0])
@@ -58,32 +60,32 @@ export function NavUser({ user }: NavUserProps) {
             render={
               <SidebarMenuButton
                 size="lg"
-                className="h-12 border border-zinc-200 bg-zinc-50/80 text-zinc-800 transition-colors hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800/80 dark:bg-zinc-900/40 dark:text-zinc-200 dark:hover:border-zinc-700 dark:hover:bg-zinc-900 data-open:bg-zinc-100 dark:data-open:bg-zinc-900"
+                className="h-12 border border-border bg-muted text-foreground transition-colors hover:bg-accent-soft data-open:bg-accent-soft"
                 tooltip={isCollapsed ? fullName : undefined}
               />
             }
           >
             <Avatar size="sm" className="size-8 shrink-0 rounded-lg">
-              <AvatarFallback className="rounded-lg border border-lime-400/60 bg-lime-200/60 text-xs font-bold text-lime-900 dark:border-[#ACF417]/30 dark:bg-[#ACF417]/15 dark:text-[#ACF417]">
+              <AvatarFallback className="rounded-lg border border-accent-border bg-accent-soft text-xs font-bold text-accent-text">
                 {initials || "JB"}
               </AvatarFallback>
             </Avatar>
-            <div className="grid flex-1 text-left text-sm leading-tight">
-              <span className="truncate font-semibold text-zinc-900 dark:text-white">
+            <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+              <span className="truncate font-semibold text-foreground">
                 {fullName}
               </span>
-              <span className="truncate text-xs text-zinc-500 dark:text-zinc-400">
-                {email}
+              <span className="truncate text-xs text-muted-foreground">
+                {displayEmail}
               </span>
             </div>
             <HugeiconsIcon
               icon={UnfoldMoreIcon}
-              className="ml-auto size-4 text-zinc-400 group-data-[collapsible=icon]:hidden"
+              className="ml-auto size-4 text-muted-foreground group-data-[collapsible=icon]:hidden"
               strokeWidth={2}
             />
           </DropdownMenuTrigger>
           <DropdownMenuContent
-            className="w-(--anchor-width) min-w-56 rounded-xl border border-zinc-200 bg-white p-1.5 text-zinc-900 shadow-xl dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+            className="w-(--anchor-width) min-w-56 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
             side={isMobile ? "bottom" : isCollapsed ? "right" : "top"}
             align="end"
             sideOffset={8}
@@ -91,26 +93,26 @@ export function NavUser({ user }: NavUserProps) {
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex items-center gap-2.5 px-2 py-2 text-left text-sm">
                 <Avatar size="sm" className="size-8 rounded-lg">
-                  <AvatarFallback className="rounded-lg border border-lime-400/60 bg-lime-200/60 text-xs font-bold text-lime-900 dark:border-[#ACF417]/30 dark:bg-[#ACF417]/15 dark:text-[#ACF417]">
+                  <AvatarFallback className="rounded-lg border border-accent-border bg-accent-soft text-xs font-bold text-accent-text">
                     {initials || "JB"}
                   </AvatarFallback>
                 </Avatar>
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-semibold text-zinc-900 dark:text-white">{fullName}</span>
-                  <span className="truncate text-xs text-zinc-500 dark:text-zinc-400">
-                    {email}
+                <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+                  <span className="truncate font-semibold text-foreground">{fullName}</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {displayEmail}
                   </span>
                 </div>
               </div>
             </DropdownMenuLabel>
-            <DropdownMenuSeparator className="bg-zinc-200 dark:bg-zinc-800" />
+            <DropdownMenuSeparator className="bg-border" />
             <DropdownMenuGroup>
               <DropdownMenuItem
                 render={
                   <Link
                     href="/dashboard/profile"
                     prefetch={false}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-[#ACF417]"
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   />
                 }
               >
@@ -121,7 +123,7 @@ export function NavUser({ user }: NavUserProps) {
                 render={
                   <Link
                     href="/dashboard/settings"
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-[#ACF417]"
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   />
                 }
               >
@@ -136,7 +138,7 @@ export function NavUser({ user }: NavUserProps) {
                 render={
                   <Link
                     href="/dashboard/billing"
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-[#ACF417]"
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   />
                 }
               >
@@ -148,13 +150,13 @@ export function NavUser({ user }: NavUserProps) {
                 <span>Billing & Credits</span>
               </DropdownMenuItem>
             </DropdownMenuGroup>
-            <DropdownMenuSeparator className="bg-zinc-200 dark:bg-zinc-800" />
+            <DropdownMenuSeparator className="bg-border" />
             <DropdownMenuItem
               render={
                 <form action={signOut} className="w-full">
                   <button
                     type="submit"
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-red-400 transition-colors hover:bg-red-500/10 hover:text-red-300"
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-destructive transition-colors hover:bg-error-soft"
                   >
                     <HugeiconsIcon
                       icon={Logout01Icon}
