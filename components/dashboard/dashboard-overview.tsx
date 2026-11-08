@@ -158,9 +158,9 @@ function RecentActivityCard({
           time: formatRelativeTime(latestApplication.updated_at || latestApplication.created_at),
           iconClassName:
             latestApplication.status === "submitted"
-              ? "text-lime-600 bg-lime-500/10"
+              ? "text-accent-text bg-accent-soft"
               : latestApplication.status === "missing_info"
-              ? "text-amber-600 bg-amber-500/10"
+              ? "text-warning bg-warning-soft"
               : "text-accent-text bg-accent-soft",
           icon: (
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

@@ -97,7 +97,7 @@ export function ApplicationRowClient({ application }: ApplicationRowClientProps)
               application.status === "failed"
                 ? "text-destructive"
                 : application.status === "missing_info"
-                ? "text-amber-500 dark:text-amber-400"
+                ? "text-warning"
                 : "text-muted-foreground"
             )}
           >
@@ -137,7 +137,7 @@ export function ApplicationRowClient({ application }: ApplicationRowClientProps)
           <button
             type="button"
             onClick={() => setShowMissingModal(true)}
-            className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 transition-colors hover:bg-amber-500/20 dark:text-amber-400"
+            className="inline-flex items-center rounded-md border border-warning-border bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning transition-colors hover:bg-warning-soft/80"
           >
             Complete missing info
           </button>
@@ -207,7 +207,7 @@ export function ApplicationRowClient({ application }: ApplicationRowClientProps)
                     className="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs"
                   >
                     <span className="font-medium text-foreground">{field.label}</span>
-                    <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                    <span className="rounded bg-warning-soft px-1.5 py-0.5 text-[10px] font-semibold text-warning">
                       {field.category || field.fieldType || "Required"}
                     </span>
                   </div>
