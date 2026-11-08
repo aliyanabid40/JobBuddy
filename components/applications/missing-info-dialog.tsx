@@ -29,8 +29,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/components/ui/toast";
+import { SmartText } from "@/components/ui/smart-text";
 import { isSensitiveField } from "@/lib/applications/mapProfileToFields";
 import type { FieldMapping } from "@/lib/automation-types";
+import { shortenJobTitle } from "@/lib/text/smartText";
 
 export interface MissingInfoDialogProps {
   open: boolean;
@@ -217,21 +219,22 @@ export function MissingInfoDialog({
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
-        style={{ width: "min(560px, calc(100vw - 32px))", maxWidth: "none", maxHeight: "90vh", overflowY: "auto", padding: 24, boxSizing: "border-box" }}
-        className="box-border flex w-[min(560px,calc(100vw-32px))] max-w-none min-w-0 max-h-[90vh] flex-col gap-4 overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-2xl [&>*]:box-border [&>*]:w-full [&>*]:min-w-0"
+        showCloseButton={false}
+        className="box-border flex w-[min(560px,calc(100vw-32px))] max-w-none min-w-0 max-h-[90dvh] flex-col gap-4 overflow-hidden rounded-3xl border border-border bg-card p-6 [&>*]:box-border [&>*]:w-full [&>*]:min-w-0"
       >
-        <DialogHeader className="min-w-0 border-b border-border bg-card-elevated p-0 pb-4">
-          <DialogTitle title={jobTitle ?? undefined} className="line-clamp-2 break-words text-lg font-bold text-foreground">
-            Complete your application
-          </DialogTitle>
-          <DialogDescription className="min-w-0 break-words text-xs text-muted-foreground mt-1">
-            {jobTitle ?? "Role"} at <span className="font-semibold text-foreground">{company ?? "Company"}</span>
-            {" · "}The AI agent discovered required questions that need your input.
-          </DialogDescription>
+        <DialogHeader showCloseButton className="w-full min-w-0 shrink-0 flex-row items-center border-b border-border bg-card-elevated p-0 pb-4">
+          <div className="min-w-0 flex-1">
+            <DialogTitle className="min-w-0 text-lg font-bold text-foreground">
+              <SmartText text={shortenJobTitle(jobTitle?.trim() || "Complete your application", company ?? undefined)} lines={2} className="block" />
+            </DialogTitle>
+            <DialogDescription className="min-w-0 text-xs text-muted-foreground">
+              <SmartText text={`${company?.trim() || "Company"} • Complete the required application questions`} lines={1} className="block" />
+            </DialogDescription>
+          </div>
         </DialogHeader>
 
         {/* Scrollable Form Body */}
-        <div className="box-border w-full min-w-0 flex-1 space-y-6 overflow-y-auto">
+        <div className="box-border min-h-0 w-full min-w-0 flex-1 space-y-6 overflow-y-auto overflow-x-hidden">
           {missingFields.length === 0 ? (
             <div className="text-center py-8 text-xs text-muted-foreground">
               No additional answers needed for this application.
@@ -255,10 +258,10 @@ export function MissingInfoDialog({
               return (
                 <div
                   key={field.fieldKey}
-                  className="space-y-2 rounded-xl border border-border bg-card p-4 transition-colors"
+                  className="box-border min-w-0 space-y-2 rounded-xl border border-border bg-card p-4 transition-colors"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <label htmlFor={labelTargetId} className="text-xs font-semibold text-foreground leading-snug">
+                  <div className="flex min-w-0 items-start justify-between gap-2">
+                    <label htmlFor={labelTargetId} className="min-w-0 break-words text-xs font-semibold text-foreground leading-snug [overflow-wrap:anywhere]">
                       {field.label}
                       {field.required && (
                         <span className="text-destructive ml-2 text-[10px]">Required</span>
@@ -331,7 +334,7 @@ export function MissingInfoDialog({
                       {field.options.map((opt, index) => (
                         <label
                           key={opt}
-                          className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer rounded-lg p-1.5 hover:bg-muted/50"
+                          className="flex min-w-0 items-center gap-2.5 text-xs text-foreground cursor-pointer rounded-lg p-1.5 hover:bg-muted/50"
                         >
                           <input
                             id={`${inputId}-${index}`}
@@ -345,7 +348,7 @@ export function MissingInfoDialog({
                             onChange={() => handleInputChange(field.fieldKey, opt)}
                             className="size-4 accent-accent"
                           />
-                          <span>{opt}</span>
+                          <span className="min-w-0 break-words [overflow-wrap:anywhere]">{opt}</span>
                         </label>
                       ))}
                     </div>
@@ -386,7 +389,7 @@ export function MissingInfoDialog({
                                 handleInputChange(field.fieldKey, next);
                               }}
                             />
-                            <span>{opt}</span>
+                            <span className="min-w-0 break-words [overflow-wrap:anywhere]">{opt}</span>
                           </label>
                         );
                       })}
@@ -452,7 +455,7 @@ export function MissingInfoDialog({
         </div>
 
         {/* Footer */}
-        <DialogFooter className="box-border flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 border-t border-border bg-card pt-4 sm:flex-row sm:items-center">
+        <DialogFooter className="box-border flex w-full min-w-0 shrink-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 border-t border-border bg-card pt-4 sm:flex-row sm:items-center">
           <Button
             type="button"
             variant="ghost"
@@ -466,7 +469,7 @@ export function MissingInfoDialog({
             type="button"
             onClick={handleSaveAndContinue}
             disabled={saving || saveSuccess}
-            className="w-full min-w-0 rounded-xl bg-accent text-xs font-semibold text-accent-foreground hover:bg-accent-hover sm:w-auto sm:min-w-[140px]"
+            className="w-full min-w-0 rounded-xl bg-accent text-xs font-semibold text-accent-foreground hover:bg-accent-hover sm:w-auto"
           >
             {saving ? (
               <>

@@ -30,6 +30,8 @@ import { ApplyDialog } from "@/components/jobs/apply-dialog";
 import { STATUS_META, type ApplicationStatus } from "@/lib/applications/stateMachine";
 import type { FieldMapping } from "@/lib/automation-types";
 import { BrowserbaseSessionActions } from "@/components/applications/browserbase-session-actions";
+import { SmartText } from "@/components/ui/smart-text";
+import { shortenJobTitle } from "@/lib/text/smartText";
 
 interface TimelineEvent {
   id: string;
@@ -202,19 +204,19 @@ export function ApplicationDetailsDrawer({
       <div
         ref={drawerRef}
         tabIndex={-1}
-        className="relative box-border flex h-full w-full min-w-0 max-w-[min(560px,calc(100vw-32px))] flex-col overflow-hidden border-l border-border bg-card shadow-2xl animate-in slide-in-from-right duration-200 focus:outline-none"
+        className="relative box-border flex h-full w-full min-w-0 max-w-[480px] flex-col overflow-hidden border-l border-border bg-card shadow-2xl animate-in slide-in-from-right duration-200 focus:outline-none"
       >
         {/* Header */}
-        <div className="box-border flex w-full min-w-0 items-start justify-between gap-4 border-b border-border bg-card-elevated p-6">
+        <div className="box-border flex w-full min-w-0 shrink-0 items-start justify-between gap-4 border-b border-border bg-card-elevated p-6">
           <div className="flex min-w-0 items-start gap-3.5">
             <CompanyLogo company={application.company || "Company"} className="size-12 shrink-0" />
             <div className="min-w-0 space-y-1">
-              <h2 id="application-drawer-title" title={application.job_title ?? undefined} className="line-clamp-2 break-words text-base font-bold text-foreground">
-                {application.job_title || "Untitled Role"}
+              <h2 id="application-drawer-title" className="min-w-0 text-base font-bold text-foreground">
+                <SmartText text={shortenJobTitle(application.job_title || "Untitled Role", application.company ?? undefined)} lines={2} className="block" />
               </h2>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs text-muted-foreground font-medium">
-                  {application.company || "Company"}
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="min-w-0 text-xs text-muted-foreground font-medium">
+                  <SmartText text={application.company || "Company"} lines={1} className="block" />
                 </span>
                 <span className="text-[11px] px-2 py-0.5 rounded-full border border-border bg-muted capitalize text-muted-foreground">
                   {application.platform}
@@ -240,7 +242,7 @@ export function ApplicationDetailsDrawer({
         </div>
 
         {/* Scrollable Content */}
-        <div className="box-border w-full min-w-0 flex-1 space-y-6 overflow-y-auto p-6">
+        <div className="box-border min-h-0 w-full min-w-0 flex-1 space-y-6 overflow-x-hidden overflow-y-auto p-6">
           {/* Status Message / Reason Banner */}
           {application.status_message && (
             <div
@@ -259,7 +261,7 @@ export function ApplicationDetailsDrawer({
                 )}
                 <span>Status Note</span>
               </div>
-              <p className="break-words [overflow-wrap:anywhere]">{application.status_message}</p>
+              <p className="box-border w-full min-w-0 break-words [overflow-wrap:anywhere]">{application.status_message}</p>
             </div>
           )}
 
@@ -289,15 +291,15 @@ export function ApplicationDetailsDrawer({
           </div>
 
           {isFailed && (application.error_code || application.failed_step || application.error_log) && (
-            <details className="w-full min-w-0 rounded-xl border border-border bg-card">
-              <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-foreground">
+            <details className="box-border w-full min-w-0 rounded-xl border border-border bg-card">
+              <summary className="min-w-0 cursor-pointer break-words px-4 py-3 text-xs font-semibold text-foreground [overflow-wrap:anywhere]">
                 Technical details
               </summary>
-              <dl className="grid min-w-0 grid-cols-1 gap-3 border-t border-border px-4 py-3 text-xs sm:grid-cols-[120px_minmax(0,1fr)]">
+              <dl className="grid box-border w-full min-w-0 grid-cols-1 gap-3 border-t border-border px-4 py-3 text-xs sm:grid-cols-[120px_minmax(0,1fr)]">
                 <dt className="text-muted-foreground">Error code</dt>
-                <dd className="min-w-0 break-words font-mono">{application.error_code ?? "UNKNOWN"}</dd>
+                <dd className="min-w-0 break-all font-mono">{application.error_code ?? "UNKNOWN"}</dd>
                 <dt className="text-muted-foreground">Failed step</dt>
-                <dd className="min-w-0 break-words font-mono">{application.failed_step ?? "Not recorded"}</dd>
+                <dd className="min-w-0 break-all font-mono">{application.failed_step ?? "Not recorded"}</dd>
                 <dt className="text-muted-foreground">Attempts</dt>
                 <dd className="min-w-0 break-words">{application.attempt_count ?? 0}</dd>
                 <dt className="text-muted-foreground">Technical message</dt>
@@ -328,8 +330,8 @@ export function ApplicationDetailsDrawer({
               <div className="divide-y divide-border rounded-xl border border-border overflow-hidden bg-muted">
                 {answers.map((ans) => (
                   <div key={ans.id} className="p-3 text-xs flex flex-col gap-1">
-                    <span className="font-semibold text-foreground">{ans.label}</span>
-                    <span className="text-muted-foreground font-mono text-[11px] bg-muted p-1.5 rounded-lg break-all">
+                    <span className="min-w-0 break-words font-semibold text-foreground [overflow-wrap:anywhere]">{ans.label}</span>
+                    <span className="box-border min-w-0 break-all text-muted-foreground font-mono text-[11px] bg-muted p-1.5 rounded-lg">
                       {formatAnswer(ans.answer)}
                     </span>
                   </div>
@@ -357,12 +359,12 @@ export function ApplicationDetailsDrawer({
                 No events logged for this application yet.
               </p>
             ) : (
-              <ol className="relative border-l border-border pl-4 space-y-4 ml-2">
+              <ol className="relative box-border w-full min-w-0 border-l border-border pl-4 space-y-4 ml-2">
                 {events.map((evt) => (
-                  <li key={evt.id} className="relative">
+                  <li key={evt.id} className="relative min-w-0">
                     <div className="absolute -left-[21px] top-1 size-2.5 rounded-full border border-background bg-accent" />
-                    <div className="text-xs font-semibold text-foreground">
-                      {evt.message}
+                    <div className="box-border w-full min-w-0">
+                      <SmartText text={evt.message} lines={2} className="block text-xs font-semibold text-foreground" />
                     </div>
                     <div className="text-[10px] text-muted-foreground mt-0.5">
                       {new Date(evt.created_at).toLocaleTimeString([], {
@@ -384,14 +386,14 @@ export function ApplicationDetailsDrawer({
         </div>
 
         {/* Footer Actions */}
-        <div className="box-border flex w-full min-w-0 flex-wrap items-center justify-end gap-3 border-t border-border bg-card-elevated p-4">
+        <div className="box-border flex w-full min-w-0 shrink-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 border-t border-border bg-card-elevated p-4 sm:flex-row sm:items-center">
           {isCancellable && (
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={onCancel}
-              className="text-xs rounded-xl text-destructive hover:bg-destructive/10"
+              className="w-full min-w-0 text-xs rounded-xl text-destructive hover:bg-destructive/10 sm:w-auto"
             >
               <Ban className="w-3.5 h-3.5 mr-1.5" />
               Cancel application
@@ -403,7 +405,7 @@ export function ApplicationDetailsDrawer({
               <Button
                 size="sm"
                 onClick={onFillMissingInfo}
-                className="text-xs font-semibold bg-accent text-accent-foreground hover:bg-accent-hover rounded-xl"
+                className="w-full min-w-0 text-xs font-semibold bg-accent text-accent-foreground hover:bg-accent-hover rounded-xl sm:w-auto"
               >
                 Fill missing info
               </Button>
@@ -419,7 +421,7 @@ export function ApplicationDetailsDrawer({
                 triggerButton={
                   <Button
                     size="sm"
-                    className="text-xs font-semibold bg-accent text-accent-foreground hover:bg-accent-hover rounded-xl flex items-center gap-1.5"
+                    className="w-full min-w-0 text-xs font-semibold bg-accent text-accent-foreground hover:bg-accent-hover rounded-xl flex items-center gap-1.5 sm:w-auto"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     Retry
@@ -432,7 +434,7 @@ export function ApplicationDetailsDrawer({
               variant="outline"
               size="sm"
               onClick={onClose}
-              className="text-xs rounded-xl"
+              className="w-full min-w-0 text-xs rounded-xl sm:w-auto"
             >
               Close
             </Button>
