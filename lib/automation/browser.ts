@@ -87,6 +87,7 @@ export class AutomationFormNotFoundError extends Error {
 
 export interface AutomationSession {
   sessionId: string;
+  browser: StagehandBrowser;
 }
 
 export interface FieldDetectionResult {
@@ -253,23 +254,13 @@ function toFieldKey(label: string, index: number): string {
   return slug || `field_${index + 1}`;
 }
 
-interface StagehandConnection {
-  stagehand: Stagehand;
-  browser: StagehandBrowser;
-}
-
-async function connectStagehand(sessionId: string): Promise<StagehandConnection> {
-  const { apiKey } = readCredentials();
-  const { Stagehand, browserbase } = await getStagehandDeps();
-
-  const browser = await browserbase.connect({ apiKey, sessionId });
-  const stagehand = await Stagehand.create({
+async function createStagehand(browser: StagehandBrowser): Promise<Stagehand> {
+  const { Stagehand } = await getStagehandDeps();
+  return Stagehand.create({
     browser,
     model: resolveModelConfig(),
     cache: true,
   });
-
-  return { stagehand, browser };
 }
 
 async function disconnect(
@@ -477,26 +468,35 @@ export async function createAutomationSession(
   onSessionCreated?: (sessionId: string) => Promise<void>
 ): Promise<AutomationSession> {
   const { apiKey, projectId } = readCredentials();
-  const Browserbase = await getBrowserbase();
-  const client = new Browserbase({ apiKey });
+  const { browserbase } = await getStagehandDeps();
 
-  const session = await client.sessions.create({
+  // Launch through Stagehand so its browser extension is attached to the
+  // Browserbase session; a manually created session cannot be driven.
+  const browser = await browserbase.launch({
+    apiKey,
     projectId,
-    proxies: true, // Stealth/residential proxy
+    // Proxies are a paid-plan feature; only enable when explicitly opted in.
+    proxies: process.env.BROWSERBASE_USE_PROXIES === "true",
   });
 
+  const sessionId = browser.sessionId;
+  if (!sessionId) {
+    await browser.close().catch(() => undefined);
+    throw new Error("The Browserbase session did not return a session id.");
+  }
+
   try {
-    await onSessionCreated?.(session.id);
+    await onSessionCreated?.(sessionId);
   } catch (error: unknown) {
     try {
-      await releaseSession(session.id);
+      await browser.close();
     } catch {
       console.error("[automation] Could not release a session after persistence failed.");
     }
     throw error;
   }
 
-  return { sessionId: session.id };
+  return { sessionId, browser };
 }
 
 // ─── 2. Detect required fields (Prompt B) ────────────────────────────────────
@@ -514,11 +514,11 @@ export async function detectRequiredFields(
 
   const session = await createAutomationSession(onSessionCreated);
   let stagehand: Stagehand | null = null;
-  let browser: StagehandBrowser | null = null;
+  const browser = session.browser;
   let operationError: unknown = null;
 
   try {
-    ({ stagehand, browser } = await connectStagehand(session.sessionId));
+    stagehand = await createStagehand(browser);
 
     let page = await firstPageOrNew(browser, targetUrl);
 
@@ -624,11 +624,11 @@ export async function fillApplicationForm(input: {
   const targetUrl = resolveApplicationUrl(input.url);
   const session = await createAutomationSession(input.onSessionCreated);
   let stagehand: Stagehand | null = null;
-  let browser: StagehandBrowser | null = null;
+  const browser = session.browser;
   let operationError: unknown = null;
 
   try {
-    ({ stagehand, browser } = await connectStagehand(session.sessionId));
+    stagehand = await createStagehand(browser);
     const page = await firstPageOrNew(browser, targetUrl);
     const response = await page.goto(targetUrl, {
       waitUntil: "domcontentloaded",
