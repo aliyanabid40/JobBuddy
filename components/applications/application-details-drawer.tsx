@@ -202,7 +202,7 @@ export function ApplicationDetailsDrawer({
       <div
         ref={drawerRef}
         tabIndex={-1}
-        className="relative box-border flex h-full w-full min-w-0 max-w-[560px] flex-col overflow-hidden border-l border-border bg-card shadow-2xl animate-in slide-in-from-right duration-200 focus:outline-none"
+        className="relative box-border flex h-full w-full min-w-0 max-w-[min(560px,calc(100vw-32px))] flex-col overflow-hidden border-l border-border bg-card shadow-2xl animate-in slide-in-from-right duration-200 focus:outline-none"
       >
         {/* Header */}
         <div className="box-border flex w-full min-w-0 items-start justify-between gap-4 border-b border-border bg-card-elevated p-6">
@@ -321,15 +321,15 @@ export function ApplicationDetailsDrawer({
                 <span>Loading answers...</span>
               </div>
             ) : answers.length === 0 ? (
-              <p className="text-xs text-muted-foreground rounded-xl border border-border bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground rounded-xl border border-border bg-muted p-3">
                 No answers recorded yet.
               </p>
             ) : (
-              <div className="divide-y divide-border rounded-xl border border-border overflow-hidden bg-muted/10">
+              <div className="divide-y divide-border rounded-xl border border-border overflow-hidden bg-muted">
                 {answers.map((ans) => (
                   <div key={ans.id} className="p-3 text-xs flex flex-col gap-1">
                     <span className="font-semibold text-foreground">{ans.label}</span>
-                    <span className="text-muted-foreground font-mono text-[11px] bg-muted/60 p-1.5 rounded-lg break-all">
+                    <span className="text-muted-foreground font-mono text-[11px] bg-muted p-1.5 rounded-lg break-all">
                       {formatAnswer(ans.answer)}
                     </span>
                   </div>
@@ -353,7 +353,7 @@ export function ApplicationDetailsDrawer({
                 <span>Loading events...</span>
               </div>
             ) : events.length === 0 ? (
-              <p className="text-xs text-muted-foreground rounded-xl border border-border bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground rounded-xl border border-border bg-muted p-3">
                 No events logged for this application yet.
               </p>
             ) : (

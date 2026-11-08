@@ -979,7 +979,7 @@ export function ApplyDialog({
 
       <DialogContent
         style={{ width: "min(560px, calc(100vw - 32px))", maxWidth: "none", maxHeight: "90vh", overflowY: "auto", padding: 24, boxSizing: "border-box" }}
-        className="box-border grid w-[min(560px,calc(100vw-32px))] max-w-none min-w-0 grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-2xl [&>*]:box-border [&>*]:w-full [&>*]:min-w-0"
+        className="box-border grid w-[min(560px,calc(100vw-32px))] max-w-none min-w-0 max-h-[90vh] grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-2xl [&>*]:box-border [&>*]:w-full [&>*]:min-w-0"
       >
         {phase === "idle" || phase === "starting"
           ? renderChoices()
