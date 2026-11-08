@@ -31,6 +31,8 @@ import { createClient } from "@/lib/supabase/client";
 import { toast } from "@/components/ui/toast";
 import type { FieldMapping } from "@/lib/automation-types";
 import { BrowserbaseSessionActions } from "./browserbase-session-actions";
+import { SmartText } from "@/components/ui/smart-text";
+import { shortenJobTitle } from "@/lib/text/smartText";
 
 export interface ApplicationItem {
   id: string;
@@ -661,10 +663,10 @@ export function ApplicationsBoardClient({
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3
-                        className="line-clamp-2 min-w-0 break-words text-sm font-bold text-foreground"
+                        className="min-w-0 text-sm font-bold text-foreground"
                         title={app.job_title || "Untitled Role"}
                       >
-                        {app.job_title || "Untitled Role"}
+                        <SmartText text={shortenJobTitle(app.job_title || "Untitled Role", app.company ?? undefined)} lines={2} className="block" />
                       </h3>
 
                       <span className="text-[11px] px-2 py-0.5 rounded-full border border-border bg-muted capitalize text-muted-foreground">
@@ -683,14 +685,14 @@ export function ApplicationsBoardClient({
                       </button>
                     </div>
 
-                    <p className="text-xs text-muted-foreground font-medium">
-                      {app.company || "Company"}
+                    <p className="min-w-0 text-xs text-muted-foreground font-medium">
+                      <SmartText text={app.company || "Company"} lines={1} className="block" />
                     </p>
 
                     {/* Status message or error banner */}
                     {app.status_message && (
                       <p
-                        className={`text-xs flex items-center gap-1.5 font-medium pt-0.5 ${
+                        className={`flex min-w-0 items-start gap-1.5 pt-0.5 text-xs font-medium ${
                           isFailed
                             ? "text-destructive"
                             : isNeedsInfo
@@ -705,7 +707,7 @@ export function ApplicationsBoardClient({
                         ) : (
                           <Clock className="w-3.5 h-3.5 shrink-0" />
                         )}
-                        <span className="min-w-0 break-words [overflow-wrap:anywhere]">{app.status_message}</span>
+                        <SmartText text={app.status_message} lines={2} className="block min-w-0 text-xs" />
                       </p>
                     )}
 
@@ -723,8 +725,8 @@ export function ApplicationsBoardClient({
                     </div>
 
                     {earlier.length > 0 && (
-                      <details className="w-full min-w-0 rounded-xl border border-border bg-card-elevated">
-                        <summary className="cursor-pointer px-3 py-2 text-[11px] font-semibold text-muted-foreground">
+                      <details className="box-border w-full min-w-0 rounded-xl border border-border bg-card-elevated">
+                        <summary className="min-w-0 cursor-pointer break-words px-3 py-2 text-[11px] font-semibold text-muted-foreground [overflow-wrap:anywhere]">
                           {earlier.length} earlier {earlier.length === 1 ? "attempt" : "attempts"}
                         </summary>
                         <ul className="space-y-2 border-t border-border px-3 py-2">
@@ -746,7 +748,7 @@ export function ApplicationsBoardClient({
                 </div>
 
                 {/* Right Zone: Actions */}
-                <div className="flex w-full min-w-0 flex-wrap items-center gap-2 self-end md:w-auto md:self-center">
+                <div className="flex w-full min-w-0 flex-col items-stretch gap-2 self-end [&>a]:w-full [&>button]:w-full md:w-auto md:flex-row md:flex-wrap md:items-center md:self-center md:[&>a]:w-auto md:[&>button]:w-auto">
                   <BrowserbaseSessionActions
                     applicationId={app.id}
                     sessionId={app.browserbase_session_id}
