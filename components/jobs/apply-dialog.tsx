@@ -226,9 +226,14 @@ function StepperView({
 
       {statusMessage && (
         <div className="box-border w-full min-w-0 rounded-xl border border-border bg-card-elevated p-2.5 text-xs text-muted-foreground">
-          <p className="flex items-center gap-1.5 font-medium">
-            <span className="size-1.5 rounded-full bg-accent animate-pulse" />
-            <span className="min-w-0 break-words [overflow-wrap:anywhere]">{statusMessage}</span>
+          <p className="box-border flex w-full min-w-0 items-start gap-1.5 font-medium [overflow-wrap:anywhere]">
+            <span className="mt-1 size-1.5 shrink-0 rounded-full bg-accent animate-pulse" />
+            <span
+              className="line-clamp-2 min-w-0 break-words [overflow-wrap:anywhere]"
+              title={statusMessage}
+            >
+              {statusMessage}
+            </span>
           </p>
         </div>
       )}
@@ -824,18 +829,20 @@ export function ApplyDialog({
     return (
       <>
         {renderDialogHeader()}
+        <DialogScrollBody>
         <div className="box-border w-full min-w-0 break-words rounded-2xl border border-border bg-card-elevated p-4 text-sm text-muted-foreground" aria-live="polite">
           The form was checked, but AI_APPLY_DRY_RUN is enabled, so nothing was submitted.
         </div>
-        <DialogFooter>
+        </DialogScrollBody>
+        <DialogFooter className="w-full min-w-0 flex-col-reverse flex-wrap items-stretch gap-3 sm:flex-row">
           <Link
             href="/dashboard/applications"
             onClick={() => handleOpenChange(false)}
-            className="text-xs font-semibold text-accent-text hover:underline underline-offset-2"
+            className="w-full break-words text-xs font-semibold text-accent-text hover:underline underline-offset-2 sm:w-auto"
           >
             View in Application Status
           </Link>
-          <DialogClose render={<Button variant="outline" size="sm" className="rounded-xl">Close</Button>} />
+          <DialogClose render={<Button variant="outline" size="sm" className="w-full min-w-0 rounded-xl sm:w-auto">Close</Button>} />
         </DialogFooter>
       </>
     );
@@ -846,12 +853,13 @@ export function ApplyDialog({
       <>
         {renderDialogHeader()}
 
+        <DialogScrollBody>
         <div className="box-border w-full min-w-0 space-y-1.5 rounded-2xl border border-error-border bg-card p-4">
           <div className="flex items-center gap-2 text-xs font-bold text-destructive">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>Automation Stopped</span>
           </div>
-          <p className="break-words [overflow-wrap:anywhere] text-xs text-muted-foreground leading-relaxed">
+          <p className="box-border w-full min-w-0 break-words [overflow-wrap:anywhere] text-xs text-muted-foreground leading-relaxed">
             {statusMessage || appData?.error || "The application encountered a blocker or timeout."}
           </p>
           <p className="text-[11px] text-muted-foreground/80 pt-1">
@@ -866,6 +874,7 @@ export function ApplyDialog({
             <Link href="/dashboard/jobs" onClick={() => handleOpenChange(false)} className="text-xs font-semibold text-muted-foreground hover:underline">Back to Jobs</Link>
           </div>
         )}
+        </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
           {canApplyManually && (
@@ -913,6 +922,7 @@ export function ApplyDialog({
       <>
         {renderDialogHeader()}
 
+        <DialogScrollBody>
         <div
           className="box-border w-full min-w-0 break-words rounded-xl border border-error-border bg-card p-3 text-sm text-destructive [overflow-wrap:anywhere]"
           role="alert"
@@ -920,6 +930,7 @@ export function ApplyDialog({
         >
           {failure.message}
         </div>
+        </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
           {failure.actionHref && failure.actionLabel && (
