@@ -1,0 +1,664 @@
+/**
+ * @file lib/automation/browser.ts
+ * Browserbase session lifecycle + Stagehand automation scripts (Phase 6, Prompt B).
+ *
+ * This file must only run server-side (Inngest functions).
+ *
+ * Scope (Prompt B):
+ *   - Open job URL in Browserbase session via Stagehand
+ *   - Normalize target (click "Apply" if form hidden, handle iframes)
+ *   - Detect blockers (CAPTCHA, closed job, login wall, 404)
+ *   - Extract structured form fields with semantic categorization
+ *   - Always close the session in finally
+ *   - Dry run flag (AI_APPLY_DRY_RUN=true)
+ */
+
+import type {
+  ModelConfig,
+  ModelName,
+  Page,
+  StagehandBrowser,
+  Stagehand,
+} from "@browserbasehq/stagehand";
+import { z } from "zod";
+
+import { resolveApplicationUrl } from "./adapters/index";
+import { inferSemanticCategory } from "./field-semantics";
+export { isDryRun } from "./field-semantics";
+import {
+  detectBlocker,
+  getFriendlyErrorMessage,
+  isManualAnswerRequired,
+  type BlockerType,
+} from "./guardrails";
+import type {
+  DetectedField,
+  FieldMapping,
+  FieldType,
+  SemanticCategory,
+} from "../automation-types";
+import {
+  fillAndSubmitForm,
+  type FormFillResult,
+} from "./form-filler";
+
+// ─── Lazy loaders for Stagehand/Browserbase ─────────────────────────────────
+
+async function getBrowserbase() {
+  const { default: Browserbase } = await import("@browserbasehq/sdk");
+  return Browserbase;
+}
+
+async function getStagehandDeps() {
+  const { Stagehand, browserbase } = await import("@browserbasehq/stagehand");
+  return { Stagehand, browserbase };
+}
+
+// ─── Errors ──────────────────────────────────────────────────────────────────
+
+export class AutomationConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AutomationConfigurationError";
+  }
+}
+
+export class BlockerDetectedError extends Error {
+  public blocker: BlockerType;
+  public friendlyMessage: string;
+
+  constructor(blocker: BlockerType) {
+    const msg = getFriendlyErrorMessage(blocker);
+    super(msg);
+    this.name = "BlockerDetectedError";
+    this.blocker = blocker;
+    this.friendlyMessage = msg;
+  }
+}
+
+export class AutomationFormNotFoundError extends Error {
+  constructor() {
+    super("No visible application form was found after opening the apply flow.");
+    this.name = "AutomationFormNotFoundError";
+  }
+}
+
+// ─── Public result shapes ────────────────────────────────────────────────────
+
+export interface AutomationSession {
+  sessionId: string;
+}
+
+export interface FieldDetectionResult {
+  sessionId: string;
+  fields: DetectedField[];
+  scanDurationMs: number;
+}
+
+export interface SubmitApplicationResult {
+  submitted: boolean;
+  finalUrl: string;
+  confirmationText: string | null;
+  resumeAttached: boolean;
+  filledFieldKeys: string[];
+  skippedFieldKeys: string[];
+  failedFieldKeys: string[];
+}
+
+// ─── Configuration ───────────────────────────────────────────────────────────
+
+const MODEL_PROVIDERS = [
+  "openai",
+  "anthropic",
+  "google",
+  "groq",
+  "cerebras",
+] as const;
+
+interface BrowserbaseCredentials {
+  apiKey: string;
+  projectId: string;
+}
+
+function readCredentials(): BrowserbaseCredentials {
+  const apiKey = process.env.BROWSERBASE_API_KEY?.trim();
+  const projectId = process.env.BROWSERBASE_PROJECT_ID?.trim();
+
+  if (!apiKey) {
+    throw new AutomationConfigurationError(
+      "BROWSERBASE_API_KEY is not set. Add it to the environment to run browser automation."
+    );
+  }
+  if (!projectId) {
+    throw new AutomationConfigurationError(
+      "BROWSERBASE_PROJECT_ID is not set. Add it to the environment to run browser automation."
+    );
+  }
+
+  return { apiKey, projectId };
+}
+
+export function isAutomationConfigured(): boolean {
+  return Boolean(
+    process.env.BROWSERBASE_API_KEY?.trim() &&
+      process.env.BROWSERBASE_PROJECT_ID?.trim()
+  );
+}
+
+/**
+ * Build the Stagehand model config from `STAGEHAND_MODEL`.
+ */
+function resolveModelConfig(): ModelConfig | undefined {
+  const raw = process.env.STAGEHAND_MODEL?.trim();
+  if (!raw) return undefined;
+
+  const [maybeProvider, ...rest] = raw.split("/");
+  const hasProvider =
+    rest.length > 0 &&
+    (MODEL_PROVIDERS as readonly string[]).includes(maybeProvider as any);
+
+  const modelName = (hasProvider ? raw : `openai/${raw}`) as ModelName;
+
+  const apiKey =
+    process.env.STAGEHAND_MODEL_API_KEY?.trim() ||
+    (maybeProvider === "google" ? process.env.GEMINI_API_KEY?.trim() : undefined);
+  return apiKey ? { modelName, apiKey } : { modelName };
+}
+
+export function getConfiguredStagehandModel(): string {
+  const modelName = resolveModelConfig()?.modelName;
+  if (!modelName) return "Stagehand default";
+  return /^[\w./:-]{1,100}$/.test(modelName)
+    ? modelName
+    : "Invalid STAGEHAND_MODEL value";
+}
+
+// ─── Extract schemas ─────────────────────────────────────────────────────────
+
+const FIELD_TYPES = [
+  "text",
+  "email",
+  "tel",
+  "url",
+  "number",
+  "file",
+  "select",
+  "radio",
+  "checkbox",
+  "textarea",
+  "date",
+] as const satisfies readonly FieldType[];
+
+const SEMANTIC_CATEGORIES = [
+  "first_name",
+  "last_name",
+  "full_name",
+  "email",
+  "phone",
+  "location",
+  "linkedin",
+  "github",
+  "portfolio",
+  "resume",
+  "cover_letter",
+  "work_auth",
+  "sponsorship",
+  "salary_expectation",
+  "start_date",
+  "eeo_gender",
+  "eeo_race",
+  "eeo_veteran",
+  "eeo_disability",
+  "custom_question",
+] as const satisfies readonly SemanticCategory[];
+
+const DetectedFieldSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  type: z.enum(FIELD_TYPES),
+  required: z.boolean(),
+  options: z.array(z.string()).nullable().optional(),
+  section: z.string().nullable().optional(),
+  selector: z.string().nullable().optional(),
+  category: z.enum(SEMANTIC_CATEGORIES).nullable().optional(),
+  requiresManualAnswer: z.boolean().optional(),
+});
+
+const FormSchema = z.object({ fields: z.array(DetectedFieldSchema) });
+
+const DETECT_INSTRUCTION = [
+  "This is a job application form. List every input field or question that the applicant can or must fill.",
+  "Include standard inputs (First Name, Last Name, Email, Phone, Location, Resume, LinkedIn, GitHub, Portfolio/Website),",
+  "work authorization / visa sponsorship questions, EEO / demographic questions,",
+  "and custom questions or textareas.",
+  "For each field, return:",
+  "- key: a short snake_case slug",
+  "- label: visible label or question text",
+  "- type: input type ('text', 'email', 'tel', 'url', 'number', 'file', 'select', 'radio', 'checkbox', 'textarea', 'date')",
+  "- required: boolean (true if marked with * or required by the platform)",
+  "- options: list of string choices if dropdown/radio/checkbox",
+  "- section: the section or heading this belongs to (e.g. 'Personal Information', 'Work Authorization')",
+  "- selector: CSS selector hint if easily identifiable",
+  "- category: the best semantic category ('first_name', 'last_name', 'full_name', 'email', 'phone', 'location', 'linkedin', 'github', 'portfolio', 'resume', 'cover_letter', 'work_auth', 'sponsorship', 'salary_expectation', 'start_date', 'eeo_gender', 'eeo_race', 'eeo_veteran', 'eeo_disability', 'custom_question')",
+  "- requiresManualAnswer: true if this is a legal, immigration, or security clearance question.",
+].join(" ");
+
+// ─── Internal helpers ────────────────────────────────────────────────────────
+
+function toFieldKey(label: string, index: number): string {
+  const slug = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return slug || `field_${index + 1}`;
+}
+
+interface StagehandConnection {
+  stagehand: Stagehand;
+  browser: StagehandBrowser;
+}
+
+async function connectStagehand(sessionId: string): Promise<StagehandConnection> {
+  const { apiKey } = readCredentials();
+  const { Stagehand, browserbase } = await getStagehandDeps();
+
+  const browser = await browserbase.connect({ apiKey, sessionId });
+  const stagehand = await Stagehand.create({
+    browser,
+    model: resolveModelConfig(),
+    cache: true,
+  });
+
+  return { stagehand, browser };
+}
+
+async function disconnect(
+  stagehand: Stagehand | null,
+  browser: StagehandBrowser | null
+): Promise<void> {
+  const failures: unknown[] = [];
+  if (stagehand) {
+    try {
+      await stagehand.close();
+    } catch (error: unknown) {
+      failures.push(error);
+    }
+  }
+  if (browser) {
+    try {
+      await browser.close();
+    } catch (error: unknown) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw new Error("Could not close the browser connection.");
+}
+
+async function releaseSession(sessionId: string): Promise<void> {
+  const apiKey = process.env.BROWSERBASE_API_KEY?.trim();
+  if (!apiKey) return;
+
+  const Browserbase = await getBrowserbase();
+  await new Browserbase({ apiKey }).sessions.update(sessionId, {
+    status: "REQUEST_RELEASE",
+  });
+}
+
+async function cleanupSession(
+  sessionId: string,
+  stagehand: Stagehand | null,
+  browser: StagehandBrowser | null,
+  operationError: unknown
+): Promise<void> {
+  const cleanupErrors: unknown[] = [];
+  try {
+    await disconnect(stagehand, browser);
+  } catch (error: unknown) {
+    cleanupErrors.push(error);
+  }
+  try {
+    await releaseSession(sessionId);
+  } catch (error: unknown) {
+    cleanupErrors.push(error);
+  }
+  if (cleanupErrors.length === 0) return;
+
+  if (operationError) {
+    console.error("[automation] Browser session cleanup failed.", {
+      cleanupErrors: cleanupErrors.map((error) =>
+        error instanceof Error ? error.name : "Error"
+      ),
+    });
+    return;
+  }
+  throw new Error("Could not release the Browserbase session.");
+}
+
+async function firstPageOrNew(browser: StagehandBrowser, url: string): Promise<Page> {
+  const pages = await browser.context.pages();
+  return pages[0] ?? (await browser.context.newPage(url));
+}
+
+async function visibleControlCount(page: Page): Promise<number> {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll("input, textarea, select")).filter((control) => {
+      const element = control as HTMLElement;
+      const style = window.getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return style.display !== "none" && style.visibility !== "hidden" &&
+        rect.width > 0 && rect.height > 0;
+    }).length
+  );
+}
+
+async function acceptCookieBanners(page: Page): Promise<void> {
+  const selectors = [
+    'button:has-text("Accept all")',
+    'button:has-text("Accept cookies")',
+    'button:has-text("Accept and continue")',
+    'button:has-text("I agree")',
+    'button:has-text("Allow all")',
+  ];
+
+  for (const selector of selectors) {
+    try {
+      const button = page.locator(selector).first();
+      if (await button.count() > 0 && await button.isVisible()) {
+        await button.click({ timeout: 1500 });
+        break;
+      }
+    } catch {
+      // A missing or non-interactive cookie control is not a form failure.
+    }
+  }
+}
+
+async function waitForVisibleForm(page: Page, timeoutMs = 8_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if ((await visibleControlCount(page)) > 0) return true;
+    await page.waitForTimeout(400);
+  }
+  return (await visibleControlCount(page)) > 0;
+}
+
+async function prepareApplicationPage(
+  stagehand: Stagehand,
+  browser: StagehandBrowser,
+  initialPage: Page
+): Promise<Page> {
+  let page = initialPage;
+  await acceptCookieBanners(page);
+
+  if (await waitForVisibleForm(page, 1_500)) return page;
+
+  const applySelectors = [
+    'button:has-text("Apply for this job")',
+    'a:has-text("Apply for this job")',
+    'button:has-text("Apply")',
+    'a:has-text("Apply")',
+  ];
+  for (const selector of applySelectors) {
+    try {
+      const applyControl = page.locator(selector).first();
+      if (await applyControl.count() > 0 && await applyControl.isVisible()) {
+        await applyControl.click({ timeout: 3_000 });
+        break;
+      }
+    } catch {
+      // Continue through the supported apply entry points.
+    }
+  }
+
+  await page.waitForTimeout(500);
+  const pagesAfterApply = await browser.context.pages();
+  const newestPage = pagesAfterApply[pagesAfterApply.length - 1];
+  if (newestPage && newestPage.pageId !== page.pageId) {
+    page = newestPage;
+    await browser.context.setActivePage(page);
+  }
+  await acceptCookieBanners(page);
+  if (await waitForVisibleForm(page)) return page;
+
+  const iframeUrls = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("iframe"))
+      .map((frame) => frame.getAttribute("src"))
+      .filter((src): src is string => Boolean(src))
+  );
+
+  for (const iframeUrl of iframeUrls) {
+    let target: URL;
+    try {
+      target = new URL(iframeUrl, await page.url());
+    } catch {
+      continue;
+    }
+    if (target.protocol !== "https:" && target.protocol !== "http:") continue;
+
+    const framePage = await browser.context.newPage();
+    try {
+      await framePage.goto(target.toString(), {
+        waitUntil: "domcontentloaded",
+        timeout: 15_000,
+      });
+      await acceptCookieBanners(framePage);
+      if (await waitForVisibleForm(framePage, 4_000)) {
+        page = framePage;
+        await browser.context.setActivePage(page);
+        return page;
+      }
+    } catch {
+      await framePage.close().catch(() => undefined);
+    }
+  }
+
+  throw new AutomationFormNotFoundError();
+}
+
+async function pageHtml(page: Page): Promise<string> {
+  return page.evaluate<string>(() => document.documentElement.outerHTML);
+}
+
+async function extractStructured<Schema extends z.ZodType>(
+  stagehand: Stagehand,
+  instruction: string,
+  schema: Schema
+): Promise<z.output<Schema>> {
+  const result = await stagehand.extract(
+    instruction,
+    schema as unknown as Parameters<Stagehand["extract"]>[1]
+  );
+  return schema.parse(result.data);
+}
+
+// ─── 1. Session lifecycle ────────────────────────────────────────────────────
+
+export async function createAutomationSession(
+  onSessionCreated?: (sessionId: string) => Promise<void>
+): Promise<AutomationSession> {
+  const { apiKey, projectId } = readCredentials();
+  const Browserbase = await getBrowserbase();
+  const client = new Browserbase({ apiKey });
+
+  const session = await client.sessions.create({
+    projectId,
+    proxies: true, // Stealth/residential proxy
+  });
+
+  try {
+    await onSessionCreated?.(session.id);
+  } catch (error: unknown) {
+    try {
+      await releaseSession(session.id);
+    } catch {
+      console.error("[automation] Could not release a session after persistence failed.");
+    }
+    throw error;
+  }
+
+  return { sessionId: session.id };
+}
+
+// ─── 2. Detect required fields (Prompt B) ────────────────────────────────────
+
+/**
+ * Open the job's application URL in a Browserbase session via Stagehand,
+ * normalize the target, check for blockers, and extract form fields.
+ */
+export async function detectRequiredFields(
+  url: string,
+  onSessionCreated?: (sessionId: string) => Promise<void>
+): Promise<FieldDetectionResult> {
+  const targetUrl = resolveApplicationUrl(url);
+  const startTime = Date.now();
+
+  const session = await createAutomationSession(onSessionCreated);
+  let stagehand: Stagehand | null = null;
+  let browser: StagehandBrowser | null = null;
+  let operationError: unknown = null;
+
+  try {
+    ({ stagehand, browser } = await connectStagehand(session.sessionId));
+
+    let page = await firstPageOrNew(browser, targetUrl);
+
+    // Timeout: 30s page load
+    let response;
+    try {
+      response = await page.goto(targetUrl, {
+        waitUntil: "domcontentloaded",
+        timeout: 30_000,
+      });
+    } catch (gotoError) {
+      throw new BlockerDetectedError("timeout");
+    }
+
+    const statusCode = response?.status();
+    if (statusCode === 404) {
+      throw new BlockerDetectedError("not_found");
+    }
+
+    // Give page 2 seconds for JS execution & DOM population
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+
+    // ── Check for blockers immediately ──
+    const initialHtml = await pageHtml(page);
+    const blocker = detectBlocker(initialHtml, statusCode);
+    if (blocker) {
+      throw new BlockerDetectedError(blocker);
+    }
+
+    page = await prepareApplicationPage(stagehand, browser, page);
+
+    // Re-check blockers after interaction
+    const updatedHtml = await pageHtml(page);
+    const secondaryBlocker = detectBlocker(updatedHtml);
+    if (secondaryBlocker) {
+      throw new BlockerDetectedError(secondaryBlocker);
+    }
+
+    // ── Scan form with Stagehand extract ──
+    const { fields } = await extractStructured(
+      stagehand,
+      DETECT_INSTRUCTION,
+      FormSchema
+    );
+
+    const seen = new Set<string>();
+    const detectedFields: DetectedField[] = fields.map((field, index) => {
+      const base = toFieldKey(field.label || field.key, index);
+      let key = base;
+      let suffix = 2;
+      while (seen.has(key)) {
+        key = `${base}_${suffix++}`;
+      }
+      seen.add(key);
+
+      const category =
+        field.category || inferSemanticCategory(field.label, field.type);
+
+      const requiresManual =
+        field.requiresManualAnswer || isManualAnswerRequired(field.label);
+
+      return {
+        key,
+        label: field.label,
+        type: field.type,
+        required: field.required,
+        options: field.options ?? undefined,
+        section: field.section ?? undefined,
+        selector: field.selector ?? undefined,
+        category,
+        requiresManualAnswer: requiresManual,
+      };
+    });
+
+    const scanDurationMs = Date.now() - startTime;
+
+    return {
+      sessionId: session.sessionId,
+      fields: detectedFields,
+      scanDurationMs,
+    };
+  } catch (error: unknown) {
+    operationError = error;
+    throw error;
+  } finally {
+    await cleanupSession(session.sessionId, stagehand, browser, operationError);
+  }
+}
+
+/**
+ * Reopen a scanned form in a fresh session and fill the persisted field map.
+ * This intentionally does not run field extraction again after user input.
+ */
+export async function fillApplicationForm(input: {
+  url: string;
+  fields: DetectedField[];
+  mappings: FieldMapping[];
+  resumeUrl: string;
+  profileSummary: string;
+  dryRun: boolean;
+  onSessionCreated?: (sessionId: string) => Promise<void>;
+}): Promise<FormFillResult> {
+  const targetUrl = resolveApplicationUrl(input.url);
+  const session = await createAutomationSession(input.onSessionCreated);
+  let stagehand: Stagehand | null = null;
+  let browser: StagehandBrowser | null = null;
+  let operationError: unknown = null;
+
+  try {
+    ({ stagehand, browser } = await connectStagehand(session.sessionId));
+    const page = await firstPageOrNew(browser, targetUrl);
+    const response = await page.goto(targetUrl, {
+      waitUntil: "domcontentloaded",
+      timeout: 30_000,
+    });
+
+    if (response?.status() === 404) {
+      throw new BlockerDetectedError("not_found");
+    }
+
+    await page.waitForTimeout(2000);
+    const blocker = detectBlocker(await pageHtml(page), response?.status());
+    if (blocker) {
+      throw new BlockerDetectedError(blocker);
+    }
+
+    const normalizedPage = await prepareApplicationPage(stagehand, browser, page);
+    return await fillAndSubmitForm({
+      stagehand,
+      page: normalizedPage,
+      fields: input.fields,
+      mappings: input.mappings,
+      resumeUrl: input.resumeUrl,
+      profileSummary: input.profileSummary,
+      dryRun: input.dryRun,
+    });
+  } catch (error: unknown) {
+    operationError = error;
+    throw error;
+  } finally {
+    await cleanupSession(session.sessionId, stagehand, browser, operationError);
+  }
+}

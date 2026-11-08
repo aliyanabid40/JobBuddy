@@ -1,0 +1,489 @@
+"use client";
+
+/**
+ * @file components/applications/missing-info-dialog.tsx
+ * Missing Information Dialog (Phase 6, Part 3).
+ *
+ * Renders all missing fields in a single scrollable form with typed inputs,
+ * AI draft suggestions for open text, sensitive field protection,
+ * and "Remember my answers" persistence.
+ */
+
+import React, { useState } from "react";
+import {
+  Sparkles,
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+} from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import { toast } from "@/components/ui/toast";
+import { isSensitiveField } from "@/lib/applications/mapProfileToFields";
+import type { FieldMapping } from "@/lib/automation-types";
+
+export interface MissingInfoDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  applicationId: string;
+  jobTitle?: string | null;
+  company?: string | null;
+  missingFields: FieldMapping[];
+  onSaved?: () => void;
+}
+
+type AnswerValue = string | boolean | string[];
+
+function makeInitialAnswers(fields: FieldMapping[]): Record<string, AnswerValue> {
+  const initial: Record<string, AnswerValue> = {};
+  for (const field of fields) {
+    if (field.fieldType === "checkbox" && field.options && field.options.length > 1) {
+      initial[field.fieldKey] = [];
+    } else if (field.fieldType === "checkbox") {
+      initial[field.fieldKey] = false;
+    } else {
+      initial[field.fieldKey] = field.value || "";
+    }
+  }
+  return initial;
+}
+
+export function MissingInfoDialog({
+  open,
+  onOpenChange,
+  applicationId,
+  jobTitle,
+  company,
+  missingFields,
+  onSaved,
+}: MissingInfoDialogProps) {
+  const [answers, setAnswers] = useState<Record<string, AnswerValue>>(() =>
+    makeInitialAnswers(missingFields)
+  );
+  const [remember, setRemember] = useState(true);
+  const [loadingSuggestions, setLoadingSuggestions] = useState<Record<string, boolean>>({});
+  const [suggestedFields, setSuggestedFields] = useState<Set<string>>(new Set());
+  const [saving, setSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
+
+  const handleInputChange = (fieldKey: string, val: AnswerValue) => {
+    setAnswers((prev) => ({ ...prev, [fieldKey]: val }));
+    if (validationErrors[fieldKey]) {
+      setValidationErrors((prev) => {
+        const next = { ...prev };
+        delete next[fieldKey];
+        return next;
+      });
+    }
+  };
+
+  const handleDialogOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      setAnswers(makeInitialAnswers(missingFields));
+      setValidationErrors({});
+      setSaveSuccess(false);
+      setSuggestedFields(new Set());
+      setRemember(true);
+    }
+    onOpenChange(nextOpen);
+  };
+
+  const handleRequestSuggestion = async (field: FieldMapping) => {
+    setLoadingSuggestions((prev) => ({ ...prev, [field.fieldKey]: true }));
+    try {
+      const res = await fetch(`/api/applications/${applicationId}/suggest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          label: field.label,
+          category: field.category,
+        }),
+      });
+      const data = await res.json();
+      if (data.ok && data.suggestion) {
+        handleInputChange(field.fieldKey, data.suggestion);
+        setSuggestedFields((previous) => new Set(previous).add(field.fieldKey));
+        toast.add({
+          type: "info",
+          title: "AI suggestion applied",
+          description: "Review and edit the suggested response as needed.",
+        });
+      } else {
+        toast.add({
+          type: "error",
+          title: "Suggestion unavailable",
+          description: data.error || "Could not generate an AI draft for this question.",
+        });
+      }
+    } catch {
+      toast.add({
+        type: "error",
+        title: "Network error",
+        description: "Failed to load suggestion. Please type your response.",
+      });
+    } finally {
+      setLoadingSuggestions((prev) => ({ ...prev, [field.fieldKey]: false }));
+    }
+  };
+
+  const handleSaveAndContinue = async () => {
+    // Validate that all required fields have values
+    const errors: Record<string, string> = {};
+    for (const field of missingFields) {
+      if (field.required) {
+        const val = answers[field.fieldKey];
+        if (
+          val === undefined ||
+          val === null ||
+          (typeof val === "string" && !val.trim()) ||
+          (Array.isArray(val) && val.length === 0) ||
+          (val === false && field.fieldType === "checkbox")
+        ) {
+          errors[field.fieldKey] = "This question is required.";
+        }
+      }
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setValidationErrors(errors);
+      toast.add({
+        type: "error",
+        title: "Required answers missing",
+        description: "Please answer all required questions marked with *.",
+      });
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const payloadAnswers = missingFields.map((field) => ({
+        fieldKey: field.fieldKey,
+        label: field.label,
+        category: field.category ?? null,
+        fieldType: field.fieldType,
+        value: answers[field.fieldKey] ?? "",
+      }));
+
+      const res = await fetch(`/api/applications/${applicationId}/answers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          answers: payloadAnswers,
+          remember,
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setSaveSuccess(true);
+        toast.add({
+          type: "success",
+          title: "Answers saved!",
+          description: "Your application is resuming automation.",
+        });
+        setTimeout(() => {
+          onOpenChange(false);
+          onSaved?.();
+        }, 800);
+      } else {
+        toast.add({
+          type: "error",
+          title: "Failed to save answers",
+          description: data.error || "Please try again.",
+        });
+      }
+    } catch {
+      toast.add({
+        type: "error",
+        title: "Network error",
+        description: "Could not save answers. Check your connection.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
+      <DialogContent
+        style={{ width: "min(560px, calc(100vw - 32px))", maxWidth: "none", maxHeight: "90vh", overflowY: "auto", padding: 24, boxSizing: "border-box" }}
+        className="box-border flex w-[min(560px,calc(100vw-32px))] max-w-none min-w-0 max-h-[90vh] flex-col gap-4 overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-2xl [&>*]:box-border [&>*]:w-full [&>*]:min-w-0"
+      >
+        <DialogHeader className="min-w-0 border-b border-border bg-card-elevated p-0 pb-4">
+          <DialogTitle title={jobTitle ?? undefined} className="line-clamp-2 break-words text-lg font-bold text-foreground">
+            Complete your application
+          </DialogTitle>
+          <DialogDescription className="min-w-0 break-words text-xs text-muted-foreground mt-1">
+            {jobTitle ?? "Role"} at <span className="font-semibold text-foreground">{company ?? "Company"}</span>
+            {" · "}The AI agent discovered required questions that need your input.
+          </DialogDescription>
+        </DialogHeader>
+
+        {/* Scrollable Form Body */}
+        <div className="box-border w-full min-w-0 flex-1 space-y-6 overflow-y-auto">
+          {missingFields.length === 0 ? (
+            <div className="text-center py-8 text-xs text-muted-foreground">
+              No additional answers needed for this application.
+            </div>
+          ) : (
+            missingFields.map((field) => {
+              const value = answers[field.fieldKey];
+              const inputId = `missing-${field.fieldKey.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+              const labelTargetId =
+                field.fieldType === "radio" ||
+                (field.fieldType === "checkbox" && Boolean(field.options?.length && field.options.length > 1))
+                  ? `${inputId}-0`
+                  : inputId;
+              const isSensitive = isSensitiveField(field.label, field.category);
+              const error = validationErrors[field.fieldKey];
+              const isTextLike =
+                field.fieldType === "textarea" ||
+                field.fieldType === "text" ||
+                !field.fieldType;
+
+              return (
+                <div
+                  key={field.fieldKey}
+                  className="space-y-2 rounded-xl border border-border bg-card p-4 transition-colors"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <label htmlFor={labelTargetId} className="text-xs font-semibold text-foreground leading-snug">
+                      {field.label}
+                      {field.required && (
+                        <span className="text-destructive ml-2 text-[10px]">Required</span>
+                      )}
+                    </label>
+
+                    {/* AI Suggestion button for non-sensitive text fields */}
+                    {isTextLike && !isSensitive && (
+                      <button
+                        type="button"
+                        onClick={() => handleRequestSuggestion(field)}
+                        disabled={loadingSuggestions[field.fieldKey]}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent-text hover:text-accent-hover transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        {loadingSuggestions[field.fieldKey] ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3 h-3 text-accent" />
+                        )}
+                        <span>AI Suggest</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {suggestedFields.has(field.fieldKey) && (
+                    <p className="text-[11px] text-accent-text" role="status">
+                      AI suggested, please review and edit before continuing.
+                    </p>
+                  )}
+
+                  {/* Input Rendering per fieldType */}
+                  {/* 1. Textarea */}
+                  {field.fieldType === "textarea" ? (
+                    <Textarea
+                      id={inputId}
+                      rows={3}
+                      required={field.required}
+                      aria-invalid={Boolean(error)}
+                      aria-describedby={error ? `${inputId}-error` : undefined}
+                      value={typeof value === "string" ? value : ""}
+                      onChange={(e) => handleInputChange(field.fieldKey, e.target.value)}
+                      placeholder="Type your response..."
+                      className="text-xs rounded-lg border-border bg-muted/40 focus:bg-card"
+                    />
+                  ) : null}
+
+                  {/* 2. Select Dropdown */}
+                  {field.fieldType === "select" && field.options && field.options.length > 0 ? (
+                    <select
+                      id={inputId}
+                      value={typeof value === "string" ? value : ""}
+                      required={field.required}
+                      aria-invalid={Boolean(error)}
+                      aria-describedby={error ? `${inputId}-error` : undefined}
+                      onChange={(e) => handleInputChange(field.fieldKey, e.target.value)}
+                      className="w-full h-9 rounded-lg border border-border bg-muted/40 px-3 text-xs text-foreground focus:bg-card focus:outline-none focus:ring-1 focus:ring-accent"
+                    >
+                      <option value="">Select an option...</option>
+                      {field.options.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+
+                  {/* 3. Radio Group */}
+                  {field.fieldType === "radio" && field.options && field.options.length > 0 ? (
+                    <div className="space-y-1.5 pt-1">
+                      {field.options.map((opt, index) => (
+                        <label
+                          key={opt}
+                          className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer rounded-lg p-1.5 hover:bg-muted/50"
+                        >
+                          <input
+                            id={`${inputId}-${index}`}
+                            type="radio"
+                            name={`radio-${field.fieldKey}`}
+                            value={opt}
+                            checked={value === opt}
+                            required={field.required && index === 0}
+                            aria-invalid={Boolean(error)}
+                            aria-describedby={error ? `${inputId}-error` : undefined}
+                            onChange={() => handleInputChange(field.fieldKey, opt)}
+                            className="size-4 accent-accent"
+                          />
+                          <span>{opt}</span>
+                        </label>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {/* 4. Single Checkbox / Toggle */}
+                  {field.fieldType === "checkbox" && (!field.options || field.options.length <= 1) ? (
+                    <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer pt-1">
+                      <Checkbox
+                        id={inputId}
+                        checked={Boolean(value)}
+                        aria-invalid={Boolean(error)}
+                        aria-describedby={error ? `${inputId}-error` : undefined}
+                        onCheckedChange={(checked) => handleInputChange(field.fieldKey, Boolean(checked))}
+                      />
+                      <span>I agree / confirm</span>
+                    </label>
+                  ) : null}
+
+                  {/* 5. Multi Checkbox */}
+                  {field.fieldType === "checkbox" && field.options && field.options.length > 1 ? (
+                    <div className="space-y-1.5 pt-1">
+                      {field.options.map((opt, index) => {
+                        const arr: string[] = Array.isArray(value) ? value : [];
+                        const checked = arr.includes(opt);
+                        return (
+                          <label
+                            key={opt}
+                            className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer rounded-lg p-1.5 hover:bg-muted/50"
+                          >
+                            <Checkbox
+                              id={`${inputId}-${index}`}
+                              checked={checked}
+                              aria-invalid={Boolean(error)}
+                              aria-describedby={error ? `${inputId}-error` : undefined}
+                              onCheckedChange={(c) => {
+                                const next = c ? [...arr, opt] : arr.filter((x) => x !== opt);
+                                handleInputChange(field.fieldKey, next);
+                              }}
+                            />
+                            <span>{opt}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+
+                  {/* 6. Standard input (text, email, tel, number, date, url) */}
+                  {field.fieldType !== "textarea" &&
+                  field.fieldType !== "select" &&
+                  field.fieldType !== "radio" &&
+                  field.fieldType !== "checkbox" ? (
+                    <Input
+                      id={inputId}
+                      type={
+                        field.fieldType === "email"
+                          ? "email"
+                          : field.fieldType === "tel"
+                          ? "tel"
+                          : field.fieldType === "number"
+                          ? "number"
+                          : field.fieldType === "date"
+                          ? "date"
+                          : field.fieldType === "url"
+                          ? "url"
+                          : "text"
+                      }
+                      required={field.required}
+                      aria-invalid={Boolean(error)}
+                      aria-describedby={error ? `${inputId}-error` : undefined}
+                      value={typeof value === "string" ? value : ""}
+                      onChange={(e) => handleInputChange(field.fieldKey, e.target.value)}
+                      placeholder={`Enter ${field.label.toLowerCase()}...`}
+                      className="text-xs rounded-lg border-border bg-muted/40 focus:bg-card h-9"
+                    />
+                  ) : null}
+
+                  {/* Validation Error */}
+                  {error && (
+                    <p id={`${inputId}-error`} role="alert" className="text-[11px] text-destructive flex items-center gap-1 font-medium">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{error}</span>
+                    </p>
+                  )}
+                </div>
+              );
+            })
+          )}
+
+          {/* Remember my answers checkbox */}
+          <div className="flex items-center gap-2.5 pt-2 border-t border-border">
+            <Checkbox
+              id="remember-answers"
+              checked={remember}
+              onCheckedChange={(checked) => setRemember(Boolean(checked))}
+            />
+            <label
+              htmlFor="remember-answers"
+              className="text-xs text-foreground font-medium cursor-pointer"
+            >
+              Remember my answers for future applications
+            </label>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <DialogFooter className="box-border flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 border-t border-border bg-card pt-4 sm:flex-row sm:items-center">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => onOpenChange(false)}
+            className="w-full min-w-0 text-xs text-muted-foreground hover:text-foreground sm:w-auto"
+          >
+            Cancel
+          </Button>
+
+          <Button
+            type="button"
+            onClick={handleSaveAndContinue}
+            disabled={saving || saveSuccess}
+            className="w-full min-w-0 rounded-xl bg-accent text-xs font-semibold text-accent-foreground hover:bg-accent-hover sm:w-auto sm:min-w-[140px]"
+          >
+            {saving ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                Saving answers...
+              </>
+            ) : saveSuccess ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 text-accent-foreground" />
+                Saved! Resuming...
+              </>
+            ) : (
+              "Save & Continue"
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
