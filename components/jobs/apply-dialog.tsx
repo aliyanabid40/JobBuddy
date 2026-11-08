@@ -274,17 +274,16 @@ export function ApplyDialog({
     .join(" • ");
   const canApplyManually = url.trim().length > 0 && url.trim() !== "#";
 
-  function renderDialogHeader(detail?: string) {
-    const headerSubtitle = [subtitle, detail].filter(Boolean).join(" • ");
+  function renderDialogHeader() {
     return (
-      <DialogHeader showCloseButton className="w-full flex-row items-center">
+      <DialogHeader showCloseButton className="w-full shrink-0 flex-row items-center">
         <CompanyLogo company={companyLabel} logoUrl={companyLogo} className="size-12 shrink-0" />
         <div className="min-w-0 flex-1">
           <DialogTitle className="min-w-0 text-base font-bold text-foreground">
             <SmartText text={displayTitle} lines={2} className="block" />
           </DialogTitle>
           <DialogDescription className="min-w-0 text-xs text-muted-foreground">
-            <SmartText text={headerSubtitle} lines={1} className="block" />
+            <SmartText text={subtitle} lines={1} className="block" />
           </DialogDescription>
         </div>
       </DialogHeader>
@@ -573,7 +572,7 @@ export function ApplyDialog({
 
     return (
       <>
-        {renderDialogHeader("Choose how JobBuddy should submit your application")}
+        {renderDialogHeader()}
 
         <DialogScrollBody>
         <div className="box-border w-full min-w-0 space-y-3 pt-1">
@@ -673,7 +672,7 @@ export function ApplyDialog({
   function renderTracking() {
     return (
       <>
-        {renderDialogHeader(appStatus === "queued" ? "AI Agent is starting" : "AI Agent in progress")}
+        {renderDialogHeader()}
 
         <DialogScrollBody>
         <div className="box-border w-full min-w-0 rounded-2xl border border-border bg-card-elevated p-4" aria-live="polite">
@@ -726,7 +725,7 @@ export function ApplyDialog({
   function renderMissingInfo() {
     return (
       <>
-        {renderDialogHeader("Required information is needed")}
+        {renderDialogHeader()}
 
         <DialogScrollBody>
         <div className="box-border w-full min-w-0 space-y-2 rounded-2xl border border-warning-border bg-card p-4">
@@ -779,7 +778,7 @@ export function ApplyDialog({
   function renderSubmitted() {
     return (
       <>
-        {renderDialogHeader("Application submitted")}
+        {renderDialogHeader()}
 
         <DialogScrollBody>
         <div className="box-border w-full min-w-0 space-y-2 rounded-2xl border border-accent-border bg-card p-5 text-center">
@@ -824,7 +823,7 @@ export function ApplyDialog({
   function renderDryRun() {
     return (
       <>
-        {renderDialogHeader("Dry run complete")}
+        {renderDialogHeader()}
         <div className="box-border w-full min-w-0 break-words rounded-2xl border border-border bg-card-elevated p-4 text-sm text-muted-foreground" aria-live="polite">
           The form was checked, but AI_APPLY_DRY_RUN is enabled, so nothing was submitted.
         </div>
@@ -845,7 +844,7 @@ export function ApplyDialog({
   function renderFailed() {
     return (
       <>
-        {renderDialogHeader("Application incomplete")}
+        {renderDialogHeader()}
 
         <div className="box-border w-full min-w-0 space-y-1.5 rounded-2xl border border-error-border bg-card p-4">
           <div className="flex items-center gap-2 text-xs font-bold text-destructive">
@@ -912,7 +911,7 @@ export function ApplyDialog({
 
     return (
       <>
-        {renderDialogHeader("Application not queued")}
+        {renderDialogHeader()}
 
         <div
           className="box-border w-full min-w-0 break-words rounded-xl border border-error-border bg-card p-3 text-sm text-destructive [overflow-wrap:anywhere]"
@@ -974,8 +973,8 @@ export function ApplyDialog({
         )} />
 
       <DialogContent
-        style={{ width: "min(560px, calc(100vw - 32px))", maxWidth: "none", maxHeight: "90vh", overflowY: "auto", padding: 24, boxSizing: "border-box" }}
-        className="box-border grid w-[min(560px,calc(100vw-32px))] max-w-none min-w-0 max-h-[90vh] grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-2xl [&>*]:box-border [&>*]:w-full [&>*]:min-w-0"
+        showCloseButton={false}
+        className="box-border flex w-[min(560px,calc(100vw-32px))] max-w-none min-w-0 max-h-[90dvh] flex-col gap-4 overflow-hidden rounded-3xl border border-border bg-card p-6 shadow-2xl [&>*]:box-border [&>*]:w-full [&>*]:min-w-0"
       >
         {phase === "idle" || phase === "starting"
           ? renderChoices()
