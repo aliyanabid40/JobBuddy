@@ -227,7 +227,7 @@ function StepperView({
       {statusMessage && (
         <div className="box-border w-full min-w-0 rounded-xl border border-border bg-card-elevated p-2.5 text-xs text-muted-foreground">
           <p className="box-border flex w-full min-w-0 items-start gap-1.5 font-medium [overflow-wrap:anywhere]">
-            <span className="mt-1 size-1.5 shrink-0 rounded-full bg-accent animate-pulse" />
+            <span className="mt-1 size-1.5 shrink-0 rounded-full progress-fill is-active" />
             <span
               className="line-clamp-2 min-w-0 break-words [overflow-wrap:anywhere]"
               title={statusMessage}
@@ -985,7 +985,7 @@ export function ApplyDialog({
 
       <DialogContent
         showCloseButton={false}
-        className="box-border flex w-[min(560px,calc(100vw-32px))] max-w-none min-w-0 max-h-[90dvh] flex-col gap-4 overflow-hidden rounded-3xl border border-border bg-card p-6 shadow-2xl [&>*]:box-border [&>*]:w-full [&>*]:min-w-0"
+        className="dialog-enter box-border flex w-[min(560px,calc(100vw-32px))] max-w-none min-w-0 max-h-[90dvh] flex-col gap-4 overflow-hidden rounded-3xl border border-border bg-card p-6 shadow-2xl [&>*]:box-border [&>*]:w-full [&>*]:min-w-0"
       >
         {phase === "idle" || phase === "starting"
           ? renderChoices()

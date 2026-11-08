@@ -1,10 +1,20 @@
 "use client";
 
+/**
+ * @file components/jobs/job-row.tsx
+ * Job Row with live AI application status chips & dynamic action buttons (Phase 6, Part 5).
+ */
+
 import React, { useState, useTransition } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import type { Job, Platform } from "@/lib/jobs/types";
 import { toggleSaveJob } from "@/features/jobs/actions";
 import { CompanyLogo } from "./company-logo";
+import { ApplyDialog } from "./apply-dialog";
+import { MissingInfoDialog } from "@/components/applications/missing-info-dialog";
+import { ApplicationDetailsDrawer } from "@/components/applications/application-details-drawer";
+import { Button } from "@/components/ui/button";
 import {
   cleanJobTitle,
   normalizeWorkMode,
@@ -20,11 +30,17 @@ import {
   Briefcase,
   Award,
   Bookmark,
-  ExternalLink,
   Clock,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  RotateCcw,
+  Sparkles,
 } from "lucide-react";
+import type { FieldMapping } from "@/lib/automation-types";
+import { SmartText } from "@/components/ui/smart-text";
+import { shortenJobTitle, summarizeLocations } from "@/lib/text/smartText";
 
-/** Platform display metadata with official logos from /public */
 const PLATFORM_META: Record<
   Platform,
   { label: string; logo: string }
@@ -47,16 +63,46 @@ const PLATFORM_META: Record<
   },
 };
 
-interface JobRowProps {
-  job: Job;
-  onSaveToggled?: (jobId: string, saved_status: boolean) => void;
+export interface JobApplicationSummary {
+  id: string;
+  job_id: string;
+  status: string;
+  status_message: string | null;
+  missing_fields?: FieldMapping[] | null;
+  created_at: string;
+  updated_at: string;
 }
 
-export function JobRow({ job, onSaveToggled }: JobRowProps) {
+interface JobRowProps {
+  job: Job;
+  application?: JobApplicationSummary | null;
+  onSaveToggled?: (jobId: string, saved_status: boolean) => void;
+  onApplicationUpdated?: () => void;
+}
+
+function formatRelativeTime(isoString: string): string {
+  const diff = Date.now() - new Date(isoString).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+export function JobRow({
+  job,
+  application,
+  onSaveToggled,
+  onApplicationUpdated,
+}: JobRowProps) {
   const [isSaved, setIsSaved] = useState(
     Boolean(job.saved_status ?? job.is_saved)
   );
   const [isPending, startTransition] = useTransition();
+  const [showMissingInfoDialog, setShowMissingInfoDialog] = useState(false);
+  const [showApplicationDetails, setShowApplicationDetails] = useState(false);
 
   const platformInfo = PLATFORM_META[job.platform] ?? {
     label: job.platform,
@@ -64,10 +110,11 @@ export function JobRow({ job, onSaveToggled }: JobRowProps) {
   };
 
   const titleText = cleanJobTitle(job.title, job.company, job.description);
-
+  const displayTitle = shortenJobTitle(titleText || job.title, job.company);
   const workMode = normalizeWorkMode(job.job_type, job.location, job.description);
   const seniority = normalizeSeniorityLevel(job.experience_level || job.level, job.title);
   const locationText = cleanLocation(job.location, workMode);
+  const locationSummary = summarizeLocations(locationText ? locationText.split(/\s*•\s*/) : []);
   const salaryText = cleanSalary(job.salary);
   const relativeTime = formatPostedRelativeDate(job.posted_at);
   const cleanedSkills = cleanSkillTags(job.tags);
@@ -75,23 +122,13 @@ export function JobRow({ job, onSaveToggled }: JobRowProps) {
   const matchPercent = Math.min(Math.max(job.match_score ?? 0, 0), 100);
   const targetUrl = job.job_url || job.source_url || job.url || "#";
 
-  // Tier color and label logic
   let tierLabel = "Potential match";
-  let tierColor = "#ea580c"; // amber/orange
-  let progressBg = "#ea580c";
-
   if (matchPercent >= 90) {
     tierLabel = "Excellent match";
-    tierColor = "#65a30d"; // accent green
-    progressBg = "#84cc16";
   } else if (matchPercent >= 80) {
     tierLabel = "Strong match";
-    tierColor = "#65a30d"; // accent green
-    progressBg = "#84cc16";
   } else if (matchPercent >= 70) {
     tierLabel = "Fair match";
-    tierColor = "#d97706"; // amber
-    progressBg = "#f59e0b";
   }
 
   function handleSaveToggle() {
@@ -109,28 +146,42 @@ export function JobRow({ job, onSaveToggled }: JobRowProps) {
     });
   }
 
+  // Application status mapping for chip and action button
+  const status = application?.status;
+  const isInFlight =
+    status === "queued" ||
+    status === "scanning" ||
+    status === "detecting_fields" ||
+    status === "ready_to_fill" ||
+    status === "ready" ||
+    status === "in_progress";
+
+  const isNeedsInfo = status === "missing_info";
+  const isSubmitted = status === "submitted" || job.applied_status === "applied";
+  const isFailed = status === "failed";
+  const isCancelled = status === "cancelled";
+
   return (
-    <article className="group relative rounded-xl bg-white border border-zinc-200 hover:border-zinc-300 p-4 sm:p-5 transition-all duration-200">
+    <article className="group relative box-border w-full min-w-0 rounded-xl surface-card hover-card p-4 sm:p-5">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        
+
         {/* Left & Middle Zone Container */}
-        <div className="flex items-start gap-3.5 sm:gap-4 flex-1 min-w-0">
-          {/* Left Zone: Company Logo */}
+        <div className="flex min-w-0 items-start gap-3.5 sm:gap-4 flex-1">
           <CompanyLogo
             company={job.company}
             logoUrl={job.company_logo}
           />
 
-          {/* Middle Zone: Job Info */}
           <div className="flex-1 min-w-0 space-y-1.5">
-            {/* Row 1: Company name + Platform Badge */}
+            {/* Row 1: Company name + Platform Badge + Live Status Chip */}
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-bold text-zinc-900 text-sm sm:text-base leading-tight">
-                {job.company}
+              <span className="min-w-0 max-w-full font-bold text-foreground text-sm sm:text-base leading-tight">
+                <SmartText text={job.company} lines={1} className="block" />
               </span>
 
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-zinc-100 border border-zinc-200 text-zinc-700">
-                <span className="w-3.5 h-3.5 rounded-full bg-white flex items-center justify-center overflow-hidden flex-shrink-0 border border-zinc-100 p-0.5">
+              {/* Platform Badge */}
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted border border-border text-muted-foreground">
+                <span className="w-3.5 h-3.5 rounded-full bg-card flex items-center justify-center overflow-hidden flex-shrink-0 border border-border p-0.5">
                   <Image
                     src={platformInfo.logo}
                     alt={platformInfo.label}
@@ -141,62 +192,130 @@ export function JobRow({ job, onSaveToggled }: JobRowProps) {
                 </span>
                 <span>{platformInfo.label}</span>
               </span>
+
+              {/* Part 5: Application Status Chip */}
+              {isInFlight && (
+                <button
+                  type="button"
+                  onClick={() => setShowApplicationDetails(true)}
+                  aria-label="View application details"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-accent-border bg-accent-soft text-accent-text cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className="size-1.5 rounded-full bg-accent animate-pulse" />
+                  <span>{status === "queued" ? "Queued" : "AI applying..."}</span>
+                </button>
+              )}
+
+              {isNeedsInfo && (
+                <button
+                  type="button"
+                  onClick={() => setShowApplicationDetails(true)}
+                  aria-label="View application details and missing information"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-warning-border bg-warning-soft text-warning hover:bg-warning-soft/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <AlertCircle className="w-3 h-3" />
+                  <span>Needs info</span>
+                </button>
+              )}
+
+              {isSubmitted && (
+                <button
+                  type="button"
+                  onClick={() => setShowApplicationDetails(true)}
+                  aria-label="View submitted application details"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-accent-border bg-accent-soft text-accent-text cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>
+                    Applied {application?.updated_at ? formatRelativeTime(application.updated_at) : ""}
+                  </span>
+                </button>
+              )}
+
+              {isFailed && (
+                <button
+                  type="button"
+                  onClick={() => setShowApplicationDetails(true)}
+                  aria-label="View failed application details"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-destructive/30 bg-destructive/10 text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  title={application?.status_message || "Automation failed"}
+                >
+                  <AlertCircle className="w-3 h-3" />
+                  <span>Failed</span>
+                </button>
+              )}
+
+              {isCancelled && (
+                <button
+                  type="button"
+                  onClick={() => setShowApplicationDetails(true)}
+                  aria-label="View cancelled application details"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border border-border bg-muted text-muted-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span>Cancelled</span>
+                </button>
+              )}
             </div>
 
-            {/* Row 2: Job title (hidden when no real role title could be derived) */}
+            {/* Row 2: Job title */}
             {titleText && (
-              <div
-                className="text-zinc-500 text-xs sm:text-sm font-medium truncate"
-                title={titleText}
-              >
-                {titleText}
+              <div className="min-w-0 text-muted-foreground text-xs sm:text-sm font-medium">
+                <SmartText text={displayTitle} lines={2} className="block" />
               </div>
             )}
+            {(isNeedsInfo || isFailed) && application?.status_message && (
+              <p
+                className={`min-w-0 text-xs leading-relaxed ${
+                  isFailed
+                    ? "text-destructive"
+                    : "text-warning"
+                }`}
+                title={application.status_message}
+              >
+                <SmartText text={application.status_message} lines={2} className="block" />
+              </p>
+            )}
 
-            {/* Row 3: Meta Items (Work mode, Seniority, Location, Salary) */}
-            <div className="flex items-center gap-3 sm:gap-4 text-xs text-zinc-500 flex-wrap pt-0.5">
-              {/* Work mode */}
-              <div className="flex items-center gap-1 flex-shrink-0">
-                <Briefcase className="w-3.5 h-3.5 text-zinc-400" />
-                <span>{workMode}</span>
+            {/* Row 3: Meta Items */}
+            <div className="flex w-full min-w-0 items-center gap-3 sm:gap-4 text-xs text-muted-foreground flex-wrap pt-0.5">
+              <div className="flex min-w-0 items-center gap-1">
+                <Briefcase className="w-3.5 h-3.5 text-muted-foreground" />
+                <SmartText text={workMode} lines={1} className="block min-w-0" />
               </div>
 
-              {/* Seniority */}
-              <div className="flex items-center gap-1 flex-shrink-0">
-                <Award className="w-3.5 h-3.5 text-zinc-400" />
+              <div className="flex min-w-0 items-center gap-1">
+                <Award className="w-3.5 h-3.5 text-muted-foreground" />
                 <span>{seniority}</span>
               </div>
 
-              {/* Location (if clean & not duplicated) */}
-              {locationText && (
-                <div className="flex items-center gap-1 flex-shrink-0">
-                  <MapPin className="w-3.5 h-3.5 text-zinc-400" />
-                  <span>{locationText}</span>
+              {locationSummary.locations && (
+                <div className="flex min-w-0 items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-muted-foreground" />
+                  <SmartText text={locationSummary.locations} lines={1} className="block" />
                 </div>
               )}
 
-              {/* Salary (ONLY if real exact original salary exists) */}
               {salaryText && (
-                <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-100 border border-zinc-200 text-zinc-800 font-medium text-[11px] flex-shrink-0">
-                  <DollarSign className="w-3 h-3 text-zinc-500" />
+                <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted border border-border text-foreground font-medium text-[11px] flex-shrink-0">
+                  <DollarSign className="w-3 h-3 text-muted-foreground" />
                   <span>{salaryText}</span>
                 </div>
               )}
             </div>
 
-            {/* Row 4: Skill Chips (Max 3 then +N) */}
+            {/* Row 4: Skill Chips */}
             {cleanedSkills.length > 0 && (
-              <div className="flex items-center gap-1.5 flex-wrap pt-1">
+              <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 pt-1">
                 {cleanedSkills.slice(0, 3).map((skill) => (
                   <span
                     key={skill}
-                    className="text-[11px] bg-zinc-100 border border-zinc-200 text-zinc-600 rounded-md px-2 py-0.5 font-mono"
+                    className="box-border min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-[11px] bg-muted border border-border text-muted-foreground rounded-md px-2 py-0.5 font-mono"
                   >
                     {skill}
                   </span>
                 ))}
                 {cleanedSkills.length > 3 && (
-                  <span className="text-[11px] bg-zinc-100 border border-zinc-200 text-zinc-500 rounded-md px-1.5 py-0.5 font-mono">
+                  <span className="box-border min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-[11px] bg-muted border border-border text-muted-foreground rounded-md px-1.5 py-0.5 font-mono">
                     +{cleanedSkills.length - 3}
                   </span>
                 )}
@@ -206,56 +325,110 @@ export function JobRow({ job, onSaveToggled }: JobRowProps) {
         </div>
 
         {/* Right Zone Container: Match Info & Actions */}
-        <div className="flex flex-col sm:flex-row lg:flex-row items-stretch sm:items-center justify-between lg:justify-end gap-4 pt-3 lg:pt-0 border-t border-zinc-100 lg:border-0">
-          
+        <div className="flex flex-col sm:flex-row lg:flex-row items-stretch sm:items-center justify-between lg:justify-end gap-4 pt-3 lg:pt-0 border-t border-border lg:border-0">
+
           {/* Right Zone A: Match Info */}
           <div className="w-full sm:w-[180px] lg:w-[190px] space-y-1 flex-shrink-0">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-sm" style={{ color: tierColor }}>
+              <span className="font-bold text-sm text-accent-text">
                 {matchPercent}% Match
               </span>
             </div>
 
-            {/* Thin progress bar (~4-6px) */}
-            <div className="h-1.5 w-full rounded-full bg-zinc-100 overflow-hidden">
+            <div className="h-1.5 w-full rounded-full bg-progress-track overflow-hidden">
               <div
-                className="h-full rounded-full transition-all duration-500"
-                style={{
-                  width: `${matchPercent}%`,
-                  backgroundColor: progressBg,
-                }}
+                className="h-full rounded-full bg-accent transition-all duration-500"
+                style={{ width: `${matchPercent}%` }}
               />
             </div>
 
-            {/* Tier label under bar */}
             <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold" style={{ color: tierColor }}>
+              <span className="font-semibold text-accent-text">
                 {tierLabel}
               </span>
             </div>
 
-            {/* Clock icon + relative posted time */}
             {relativeTime && (
-              <div className="flex items-center gap-1 text-[11px] text-zinc-400 pt-0.5">
-                <Clock className="w-3 h-3 text-zinc-400 flex-shrink-0" />
+              <div className="flex items-center gap-1 text-[11px] text-muted-foreground pt-0.5">
+                <Clock className="w-3 h-3 text-muted-foreground flex-shrink-0" />
                 <span>Posted {relativeTime}</span>
               </div>
             )}
           </div>
 
           {/* Right Zone B: Actions (Apply Now + Save) */}
-          <div className="flex sm:flex-col items-center gap-2 w-full sm:w-[140px] flex-shrink-0">
-            {/* Apply Now button */}
-            <a
-              id={`apply-now-btn-${job.id}`}
-              href={targetUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 bg-[#ACF417] text-zinc-950 hover:bg-[#bef264] border border-[#84cc16]/40 shadow-xs"
-            >
-              <span>Apply Now</span>
-              <ExternalLink className="w-3.5 h-3.5 stroke-[2.5]" />
-            </a>
+          <div className="flex w-full min-w-0 flex-col items-stretch gap-2 sm:w-[140px] sm:shrink-0">
+            {/* Action Button depending on Application Status */}
+            {isSubmitted ? (
+              <button
+                type="button"
+                disabled
+                className="flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-accent-soft text-accent-text border border-accent-border cursor-default"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Applied</span>
+              </button>
+            ) : isNeedsInfo ? (
+              <Button
+                size="sm"
+                onClick={() => setShowMissingInfoDialog(true)}
+                className="flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-warning-soft text-warning hover:bg-warning-soft/80 border border-warning-border shadow-xs"
+              >
+                <AlertCircle className="w-3.5 h-3.5" />
+                <span>Fill missing info</span>
+              </Button>
+            ) : isInFlight ? (
+              <ApplyDialog
+                jobId={job.id}
+                url={targetUrl}
+                title={titleText}
+                company={job.company}
+                companyLogo={job.company_logo}
+                locations={locationText ? [locationText] : []}
+                workMode={workMode}
+                existingApplicationId={application?.id}
+                triggerButton={
+                  <button
+                    type="button"
+                    className="flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 border border-accent-border bg-accent-soft text-accent-text hover:bg-accent-soft/80"
+                  >
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>AI applying...</span>
+                  </button>
+                }
+              />
+            ) : isFailed ? (
+              <ApplyDialog
+                jobId={job.id}
+                url={targetUrl}
+                title={titleText}
+                company={job.company}
+                companyLogo={job.company_logo}
+                locations={locationText ? [locationText] : []}
+                workMode={workMode}
+                existingApplicationId={application?.id}
+                triggerButton={
+                  <button
+                    type="button"
+                    className="flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-card border border-destructive/40 text-destructive hover:bg-destructive/10"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Retry</span>
+                  </button>
+                }
+              />
+            ) : (
+              <ApplyDialog
+                jobId={job.id}
+                url={targetUrl}
+                title={titleText}
+                company={job.company}
+                companyLogo={job.company_logo}
+                locations={locationText ? [locationText] : []}
+                workMode={workMode}
+                existingApplicationId={application?.id}
+              />
+            )}
 
             {/* Save button */}
             <button
@@ -265,13 +438,13 @@ export function JobRow({ job, onSaveToggled }: JobRowProps) {
               disabled={isPending}
               className={`flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 ${
                 isSaved
-                  ? "bg-[#f7fee7] border border-[#d9f99d] text-[#65a30d]"
-                  : "bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50"
+                  ? "bg-accent-soft border border-accent-border text-accent-text"
+                  : "bg-card border border-border text-foreground hover:bg-muted"
               }`}
             >
               <Bookmark
                 className={`w-3.5 h-3.5 ${
-                  isSaved ? "fill-[#65a30d] text-[#65a30d]" : "text-zinc-500"
+                  isSaved ? "fill-accent-text text-accent-text" : "text-muted-foreground"
                 }`}
               />
               <span>{isSaved ? "Saved" : "Save"}</span>
@@ -281,6 +454,40 @@ export function JobRow({ job, onSaveToggled }: JobRowProps) {
         </div>
 
       </div>
+
+      {/* Missing Information Dialog trigger if isNeedsInfo */}
+      {application?.id && (
+        <MissingInfoDialog
+          open={showMissingInfoDialog}
+          onOpenChange={setShowMissingInfoDialog}
+          applicationId={application.id}
+          jobTitle={titleText}
+          company={job.company}
+          missingFields={application.missing_fields || []}
+          onSaved={() => {
+            onApplicationUpdated?.();
+          }}
+        />
+      )}
+
+      <ApplicationDetailsDrawer
+        open={showApplicationDetails}
+        onClose={() => setShowApplicationDetails(false)}
+        application={
+          application
+            ? {
+                ...application,
+                job_title: titleText,
+                company: job.company,
+                platform: job.platform,
+                job_url: targetUrl,
+                created_at: application.created_at,
+                updated_at: application.updated_at,
+              }
+            : null
+        }
+        onFillMissingInfo={() => setShowMissingInfoDialog(true)}
+      />
     </article>
   );
 }

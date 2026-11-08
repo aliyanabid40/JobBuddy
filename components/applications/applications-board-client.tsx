@@ -430,7 +430,7 @@ export function ApplicationsBoardClient({
           className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${
             activeTab === "all"
               ? "border-accent-border bg-accent-soft ring-1 ring-accent"
-              : "border-border bg-card hover:bg-muted/40"
+              : "surface-card hover:bg-muted/40"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -454,7 +454,7 @@ export function ApplicationsBoardClient({
           className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${
             activeTab === "in_progress"
               ? "border-accent-border bg-accent-soft ring-1 ring-accent"
-              : "border-border bg-card hover:bg-muted/40"
+              : "surface-card hover:bg-muted/40"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -478,7 +478,7 @@ export function ApplicationsBoardClient({
           className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${
             activeTab === "missing_info"
               ? "border-warning-border bg-warning-soft ring-1 ring-warning"
-              : "border-border bg-card hover:bg-muted/40"
+              : "surface-card hover:bg-muted/40"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -502,7 +502,7 @@ export function ApplicationsBoardClient({
           className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${
             activeTab === "submitted"
               ? "border-accent-border bg-accent-soft ring-1 ring-accent"
-              : "border-border bg-card hover:bg-muted/40"
+              : "surface-card hover:bg-muted/40"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -526,7 +526,7 @@ export function ApplicationsBoardClient({
           className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${
             activeTab === "failed"
               ? "border-destructive/50 bg-destructive/10 ring-1 ring-destructive"
-              : "border-border bg-card hover:bg-muted/40"
+              : "surface-card hover:bg-muted/40"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -651,7 +651,7 @@ export function ApplicationsBoardClient({
             return (
               <div
                 key={app.id}
-                className="group box-border flex w-full min-w-0 flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 transition-all hover:border-accent-border hover:shadow-xs md:flex-row md:items-center"
+                className="group box-border flex w-full min-w-0 flex-col justify-between gap-4 rounded-2xl p-5 surface-card hover-card md:flex-row md:items-center"
               >
                 {/* Left zone: Logo, Role, Company, Badges */}
                 <div className="flex min-w-0 flex-1 items-start gap-4">

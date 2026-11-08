@@ -92,7 +92,7 @@ function QuickStatsCard({
   ];
 
   return (
-    <div className="rounded-2xl p-6 bg-card border border-border shadow-2xs">
+    <div className="rounded-2xl p-6 surface-card shadow-2xs">
       <h2 className="text-xs font-semibold uppercase tracking-wider mb-4 text-muted-foreground">
         Quick Stats
       </h2>
@@ -184,7 +184,7 @@ function RecentActivityCard({
   ].filter(Boolean);
 
   return (
-    <div className="rounded-2xl p-6 bg-card border border-border shadow-2xs">
+    <div className="rounded-2xl p-6 surface-card shadow-2xs">
       <h2 className="text-xs font-semibold uppercase tracking-wider mb-4 text-muted-foreground">
         Recent Activity
       </h2>
