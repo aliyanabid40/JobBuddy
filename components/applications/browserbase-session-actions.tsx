@@ -126,7 +126,7 @@ export function BrowserbaseSessionActions({
 
   return (
     <>
-      {showDashboardLink && session?.replayUrl && !session.running ? (
+      {showDashboardLink && sessionId && !active ? (
         <a
           href={dashboardReplayUrl}
           target="_blank"
