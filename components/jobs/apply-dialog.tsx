@@ -45,6 +45,8 @@ import { CompanyLogo } from "./company-logo";
 import { MissingInfoDialog } from "@/components/applications/missing-info-dialog";
 import type { FieldMapping } from "@/lib/automation-types";
 import { BrowserbaseSessionActions } from "@/components/applications/browserbase-session-actions";
+import { SmartText } from "@/components/ui/smart-text";
+import { shortenJobTitle, summarizeLocations } from "@/lib/text/smartText";
 
 export interface ApplyDialogProps {
   jobId: string;
@@ -52,6 +54,8 @@ export interface ApplyDialogProps {
   title: string;
   company: string;
   companyLogo?: string | null;
+  locations?: string[];
+  workMode?: string | null;
   /** Pre-existing applicationId — skips idle state and jumps directly to tracking. */
   existingApplicationId?: string;
   /** When true, auto-retry for this job is paused after a recent CAPTCHA failure. */
@@ -158,6 +162,14 @@ function isActiveApplicationStatus(status: string): boolean {
   return IN_FLIGHT_STATUSES.has(status);
 }
 
+function DialogScrollBody({ children }: { children: React.ReactNode }) {
+  return (
+    <div data-slot="dialog-scroll-body" className="box-border min-h-0 w-full min-w-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden">
+      {children}
+    </div>
+  );
+}
+
 function phaseFromStatus(status: string): DialogPhase {
   if (status === "submitted") return "submitted";
   if (status === "dry_run") return "dry_run";
@@ -230,6 +242,8 @@ export function ApplyDialog({
   title,
   company,
   companyLogo,
+  locations = [],
+  workMode: suppliedWorkMode,
   existingApplicationId,
   captchaCooldown: initialCaptchaCooldown = false,
   triggerButton,
@@ -252,8 +266,30 @@ export function ApplyDialog({
   const idempotencyKeyRef = React.useRef<string | null>(null);
 
   const roleLabel = title.trim() || "this role";
+  const displayTitle = shortenJobTitle(roleLabel, company);
   const companyLabel = company.trim() || "Company";
+  const locationSummary = summarizeLocations(locations);
+  const subtitle = [companyLabel, locationSummary.locations, suppliedWorkMode ?? locationSummary.workMode]
+    .filter(Boolean)
+    .join(" • ");
   const canApplyManually = url.trim().length > 0 && url.trim() !== "#";
+
+  function renderDialogHeader(detail?: string) {
+    const headerSubtitle = [subtitle, detail].filter(Boolean).join(" • ");
+    return (
+      <DialogHeader showCloseButton className="w-full flex-row items-center">
+        <CompanyLogo company={companyLabel} logoUrl={companyLogo} className="size-12 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <DialogTitle className="min-w-0 text-base font-bold text-foreground">
+            <SmartText text={displayTitle} lines={2} className="block" />
+          </DialogTitle>
+          <DialogDescription className="min-w-0 text-xs text-muted-foreground">
+            <SmartText text={headerSubtitle} lines={1} className="block" />
+          </DialogDescription>
+        </div>
+      </DialogHeader>
+    );
+  }
 
   const appStatus = appData?.status ?? null;
   const statusMessage = latestEventMessage ?? appData?.status_message ?? null;
@@ -537,15 +573,9 @@ export function ApplyDialog({
 
     return (
       <>
-        <DialogHeader>
-          <DialogTitle title={roleLabel} className="line-clamp-2 break-words text-base font-bold text-foreground">
-            Apply to {roleLabel}
-          </DialogTitle>
-          <DialogDescription className="min-w-0 break-words text-xs text-muted-foreground mt-0.5">
-            {companyLabel} — Select how JobBuddy should submit your application.
-          </DialogDescription>
-        </DialogHeader>
+        {renderDialogHeader("Choose how JobBuddy should submit your application")}
 
+        <DialogScrollBody>
         <div className="box-border w-full min-w-0 space-y-3 pt-1">
           {/* Option A: Manual apply */}
           {canApplyManually ? (
@@ -624,6 +654,7 @@ export function ApplyDialog({
             </span>
           </button>
         </div>
+        </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
           <DialogClose
@@ -642,20 +673,9 @@ export function ApplyDialog({
   function renderTracking() {
     return (
       <>
-        <DialogHeader className="flex flex-row items-center gap-3">
-          <CompanyLogo company={companyLabel} logoUrl={companyLogo} className="size-11" />
-          <div className="flex-1 min-w-0">
-            <DialogTitle title={roleLabel} className="line-clamp-2 break-words text-base font-bold text-foreground">
-              {appStatus === "queued" ? "Application queued" : roleLabel}
-            </DialogTitle>
-            <DialogDescription className="line-clamp-2 break-words text-xs text-muted-foreground">
-              {appStatus === "queued"
-                ? `${roleLabel} at ${companyLabel} · AI Agent is starting`
-                : `${companyLabel} · AI Agent in progress`}
-            </DialogDescription>
-          </div>
-        </DialogHeader>
+        {renderDialogHeader(appStatus === "queued" ? "AI Agent is starting" : "AI Agent in progress")}
 
+        <DialogScrollBody>
         <div className="box-border w-full min-w-0 rounded-2xl border border-border bg-card-elevated p-4" aria-live="polite">
           <StepperView currentStep={currentStep} statusMessage={statusMessage} />
         </div>
@@ -682,7 +702,7 @@ export function ApplyDialog({
             </Link>
           </div>
         )}
-
+        </DialogScrollBody>
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
           <Link
             href="/dashboard/applications"
@@ -706,18 +726,9 @@ export function ApplyDialog({
   function renderMissingInfo() {
     return (
       <>
-        <DialogHeader className="flex flex-row items-center gap-3">
-          <CompanyLogo company={companyLabel} logoUrl={companyLogo} className="size-11" />
-          <div className="flex-1 min-w-0">
-            <DialogTitle title={roleLabel} className="line-clamp-2 break-words text-base font-bold text-foreground">
-              Required Information Needed
-            </DialogTitle>
-            <DialogDescription className="line-clamp-2 break-words text-xs text-muted-foreground">
-              {roleLabel} at {companyLabel}
-            </DialogDescription>
-          </div>
-        </DialogHeader>
+        {renderDialogHeader("Required information is needed")}
 
+        <DialogScrollBody>
         <div className="box-border w-full min-w-0 space-y-2 rounded-2xl border border-warning-border bg-card p-4">
           <div className="flex items-center gap-2 text-xs font-bold text-warning">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -728,6 +739,7 @@ export function ApplyDialog({
               `${missingFieldsList.length || "Some"} question(s) need your explicit input to complete this application.`}
           </p>
         </div>
+        </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
           <DialogClose
@@ -767,18 +779,9 @@ export function ApplyDialog({
   function renderSubmitted() {
     return (
       <>
-        <DialogHeader className="flex flex-row items-center gap-3">
-          <CompanyLogo company={companyLabel} logoUrl={companyLogo} className="size-11" />
-          <div className="flex-1 min-w-0">
-            <DialogTitle title={roleLabel} className="line-clamp-2 break-words text-base font-bold text-foreground">
-              Application Submitted!
-            </DialogTitle>
-            <DialogDescription className="line-clamp-2 break-words text-xs text-muted-foreground">
-              {roleLabel} at {companyLabel}
-            </DialogDescription>
-          </div>
-        </DialogHeader>
+        {renderDialogHeader("Application submitted")}
 
+        <DialogScrollBody>
         <div className="box-border w-full min-w-0 space-y-2 rounded-2xl border border-accent-border bg-card p-5 text-center">
           <CheckCircle2 className="w-10 h-10 text-accent mx-auto" />
           <h3 className="text-sm font-bold text-foreground">
@@ -796,6 +799,7 @@ export function ApplyDialog({
             <Link href="/dashboard/jobs" onClick={() => handleOpenChange(false)} className="text-xs font-semibold text-muted-foreground hover:underline">Back to Jobs</Link>
           </div>
         )}
+        </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
           <Link
@@ -820,14 +824,7 @@ export function ApplyDialog({
   function renderDryRun() {
     return (
       <>
-        <DialogHeader>
-          <DialogTitle className="text-base font-bold text-foreground">
-            Dry run complete
-          </DialogTitle>
-          <DialogDescription className="text-xs text-muted-foreground">
-            {roleLabel} at {companyLabel}
-          </DialogDescription>
-        </DialogHeader>
+        {renderDialogHeader("Dry run complete")}
         <div className="box-border w-full min-w-0 break-words rounded-2xl border border-border bg-card-elevated p-4 text-sm text-muted-foreground" aria-live="polite">
           The form was checked, but AI_APPLY_DRY_RUN is enabled, so nothing was submitted.
         </div>
@@ -848,17 +845,7 @@ export function ApplyDialog({
   function renderFailed() {
     return (
       <>
-        <DialogHeader className="flex flex-row items-center gap-3">
-          <CompanyLogo company={companyLabel} logoUrl={companyLogo} className="size-11" />
-          <div className="flex-1 min-w-0">
-            <DialogTitle title={roleLabel} className="line-clamp-2 break-words text-base font-bold text-foreground">
-              Application Incomplete
-            </DialogTitle>
-            <DialogDescription className="line-clamp-2 break-words text-xs text-muted-foreground">
-              {roleLabel} at {companyLabel}
-            </DialogDescription>
-          </div>
-        </DialogHeader>
+        {renderDialogHeader("Application incomplete")}
 
         <div className="box-border w-full min-w-0 space-y-1.5 rounded-2xl border border-error-border bg-card p-4">
           <div className="flex items-center gap-2 text-xs font-bold text-destructive">
@@ -925,14 +912,7 @@ export function ApplyDialog({
 
     return (
       <>
-        <DialogHeader>
-          <DialogTitle className="text-base font-bold text-foreground">
-            Application not queued
-          </DialogTitle>
-          <DialogDescription className="text-xs text-muted-foreground">
-            {roleLabel} at {companyLabel}
-          </DialogDescription>
-        </DialogHeader>
+        {renderDialogHeader("Application not queued")}
 
         <div
           className="box-border w-full min-w-0 break-words rounded-xl border border-error-border bg-card p-3 text-sm text-destructive [overflow-wrap:anywhere]"
