@@ -25,6 +25,7 @@ import {
   fillApplicationForm,
   BlockerDetectedError,
   AutomationFormNotFoundError,
+  type CaptchaPhase,
 } from "@/lib/automation/browser";
 import type { BlockerType } from "@/lib/automation/guardrails";
 import {
@@ -613,6 +614,19 @@ export const applyToJob = inngest.createFunction(
             "page_opened",
             "Opened the job application page.",
             { stepKey: "open-job-page", attempt }
+          );
+        }, async (phase: CaptchaPhase) => {
+          const captchaMessages: Record<CaptchaPhase, string> = {
+            detected: "CAPTCHA detected",
+            solved: "CAPTCHA solved",
+            not_solved: "CAPTCHA not solved",
+          };
+          await logApplicationEvent(
+            applicationId,
+            userId,
+            `captcha_${phase}`,
+            captchaMessages[phase],
+            { stepKey: `captcha-${phase}`, attempt }
           );
         });
         await logApplicationEvent(

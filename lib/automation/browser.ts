@@ -14,9 +14,11 @@
  */
 
 import type {
+  CDPSubscription,
   ModelConfig,
   ModelName,
   Page,
+  PageCDPEvent,
   StagehandBrowser,
   Stagehand,
 } from "@browserbasehq/stagehand";
@@ -462,6 +464,91 @@ async function extractStructured<Schema extends z.ZodType>(
   return schema.parse(result.data);
 }
 
+// ─── CAPTCHA handling (Browserbase built-in solver) ─────────────────────────
+
+export type CaptchaPhase = "detected" | "solved" | "not_solved";
+
+const CAPTCHA_SOLVE_TIMEOUT_MS = 60_000;
+
+/** Extract the text of a forwarded CDP `Runtime.consoleAPICalled` event. */
+function consoleEventText(event: PageCDPEvent): string {
+  const params = event.params as unknown as { args?: unknown };
+  const args = params?.args;
+  if (!Array.isArray(args)) return "";
+  return args
+    .map((arg: unknown) => {
+      if (typeof arg === "object" && arg !== null) {
+        const record = arg as Record<string, unknown>;
+        if (typeof record.value === "string") return record.value;
+        if (typeof record.description === "string") return record.description;
+      }
+      return "";
+    })
+    .join(" ");
+}
+
+async function hasVisibleCaptchaChallenge(page: Page): Promise<boolean> {
+  return page.evaluate<boolean>(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        'iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha, [class*="captcha" i]'
+      )
+    ).some((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    })
+  );
+}
+
+/**
+ * Wait for Browserbase's built-in solver. It logs a console message containing
+ * "solving" when it starts and finishes; the docs use both
+ * "browserbase-solving-started/finished" and "browser-solving-started/completed".
+ */
+async function waitForCaptchaSolve(page: Page): Promise<"solved" | "not_solved"> {
+  let finished = false;
+  const listener = (event: PageCDPEvent) => {
+    const text = consoleEventText(event);
+    if (!text || !text.toLowerCase().includes("solving")) return;
+    console.log("[automation] captcha console message:", text);
+    if (/finished|completed/i.test(text)) finished = true;
+  };
+
+  let subscription: CDPSubscription | null = null;
+  try {
+    subscription = await page.on("console", listener);
+  } catch {
+    console.warn("[automation] Could not subscribe to console events for CAPTCHA solving.");
+  }
+
+  try {
+    const deadline = Date.now() + CAPTCHA_SOLVE_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      if (finished) return "solved";
+      await page.waitForTimeout(1000);
+    }
+    if (finished) return "solved";
+    return (await hasVisibleCaptchaChallenge(page)) ? "not_solved" : "solved";
+  } finally {
+    if (subscription) await subscription.unsubscribe().catch(() => undefined);
+  }
+}
+
+async function handleCaptchaBlocker(
+  page: Page,
+  blocker: BlockerType | null,
+  onCaptchaEvent?: (phase: CaptchaPhase) => Promise<void>
+): Promise<void> {
+  if (blocker !== "captcha") {
+    if (blocker) throw new BlockerDetectedError(blocker);
+    return;
+  }
+  await onCaptchaEvent?.("detected");
+  const outcome = await waitForCaptchaSolve(page);
+  await onCaptchaEvent?.(outcome === "solved" ? "solved" : "not_solved");
+  if (outcome !== "solved") throw new BlockerDetectedError("captcha");
+}
+
 // ─── 1. Session lifecycle ────────────────────────────────────────────────────
 
 export async function createAutomationSession(
@@ -470,6 +557,9 @@ export async function createAutomationSession(
   const { apiKey, projectId } = readCredentials();
   const { browserbase } = await getStagehandDeps();
 
+  // Advanced stealth requires a higher Browserbase plan; opt in via env only.
+  const advancedStealth = process.env.BROWSERBASE_ADVANCED_STEALTH === "true";
+
   // Launch through Stagehand so its browser extension is attached to the
   // Browserbase session; a manually created session cannot be driven.
   const browser = await browserbase.launch({
@@ -477,6 +567,13 @@ export async function createAutomationSession(
     projectId,
     // Proxies are a paid-plan feature; only enable when explicitly opted in.
     proxies: process.env.BROWSERBASE_USE_PROXIES === "true",
+    // Documented Browserbase session settings only (no third-party solvers).
+    browserSettings: {
+      solveCaptchas: true,
+      recordSession: true,
+      blockAds: true,
+      ...(advancedStealth ? { advancedStealth: true } : {}),
+    },
   });
 
   const sessionId = browser.sessionId;
@@ -507,7 +604,8 @@ export async function createAutomationSession(
  */
 export async function detectRequiredFields(
   url: string,
-  onSessionCreated?: (sessionId: string) => Promise<void>
+  onSessionCreated?: (sessionId: string) => Promise<void>,
+  onCaptchaEvent?: (phase: CaptchaPhase) => Promise<void>
 ): Promise<FieldDetectionResult> {
   const targetUrl = resolveApplicationUrl(url);
   const startTime = Date.now();
@@ -541,21 +639,15 @@ export async function detectRequiredFields(
     // Give page 2 seconds for JS execution & DOM population
     await new Promise((resolve) => setTimeout(resolve, 2000));
 
-    // ── Check for blockers immediately ──
+    // ── Check for blockers immediately (CAPTCHA waits for the solver) ──
     const initialHtml = await pageHtml(page);
-    const blocker = detectBlocker(initialHtml, statusCode);
-    if (blocker) {
-      throw new BlockerDetectedError(blocker);
-    }
+    await handleCaptchaBlocker(page, detectBlocker(initialHtml, statusCode), onCaptchaEvent);
 
     page = await prepareApplicationPage(stagehand, browser, page);
 
     // Re-check blockers after interaction
     const updatedHtml = await pageHtml(page);
-    const secondaryBlocker = detectBlocker(updatedHtml);
-    if (secondaryBlocker) {
-      throw new BlockerDetectedError(secondaryBlocker);
-    }
+    await handleCaptchaBlocker(page, detectBlocker(updatedHtml), onCaptchaEvent);
 
     // ── Scan form with Stagehand extract ──
     const { fields } = await extractStructured(
@@ -640,10 +732,7 @@ export async function fillApplicationForm(input: {
     }
 
     await page.waitForTimeout(2000);
-    const blocker = detectBlocker(await pageHtml(page), response?.status());
-    if (blocker) {
-      throw new BlockerDetectedError(blocker);
-    }
+    await handleCaptchaBlocker(page, detectBlocker(await pageHtml(page), response?.status()));
 
     const normalizedPage = await prepareApplicationPage(stagehand, browser, page);
     return await fillAndSubmitForm({

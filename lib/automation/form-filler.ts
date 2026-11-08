@@ -156,6 +156,11 @@ export async function dismissBlockers(page: Page): Promise<void> {
   }
 }
 
+/** Small, human-like pause between individual actions (300–900 ms). */
+async function humanPause(page: Page): Promise<void> {
+  await page.waitForTimeout(300 + Math.floor(Math.random() * 600));
+}
+
 /**
  * Execute a single field fill with Stagehand act() and verification.
  */
@@ -186,6 +191,7 @@ export async function fillSingleField(
   while (attempts < 3) {
     attempts++;
     try {
+      await humanPause(page);
       let selector = field.selector;
       if (!selector || attempts > 1) {
         const observed = await stagehand.observe(
@@ -362,6 +368,7 @@ export async function fillSingleField(
       );
 
       if (verified) {
+        await humanPause(page);
         return { success: true, strategy: chosenStrategy, attempts };
       }
     } catch (err: unknown) {
@@ -646,6 +653,7 @@ export async function fillAndSubmitForm(input: {
     };
   }
 
+  await humanPause(page);
   const startUrl = await page.url();
   const submitResult = await stagehand.act(
     `${STAGEHAND_FORM_FILLER_SYSTEM_PROMPT} Click the final Submit Application button now.`

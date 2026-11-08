@@ -54,6 +54,8 @@ export interface ApplyDialogProps {
   companyLogo?: string | null;
   /** Pre-existing applicationId — skips idle state and jumps directly to tracking. */
   existingApplicationId?: string;
+  /** When true, auto-retry for this job is paused after a recent CAPTCHA failure. */
+  captchaCooldown?: boolean;
   triggerButton?: React.ReactElement;
 }
 
@@ -229,10 +231,12 @@ export function ApplyDialog({
   company,
   companyLogo,
   existingApplicationId,
+  captchaCooldown: initialCaptchaCooldown = false,
   triggerButton,
 }: ApplyDialogProps) {
   const [open, setOpen] = React.useState(false);
   const [phase, setPhase] = React.useState<DialogPhase>("idle");
+  const [captchaCooldown, setCaptchaCooldown] = React.useState(initialCaptchaCooldown);
   const [requestFailure, setRequestFailure] =
     React.useState<ApplyRequestFailure | null>(null);
   const [applicationId, setApplicationId] = React.useState<string | null>(
@@ -270,6 +274,9 @@ export function ApplyDialog({
         const res = await fetch(`/api/apply/status?jobId=${encodeURIComponent(jobId)}`, { cache: "no-store" });
         if (!res.ok) return;
         const body = await res.json();
+        if (typeof body?.captchaCooldown === "boolean") {
+          setCaptchaCooldown(body.captchaCooldown);
+        }
         if (body?.applicationId) {
           setApplicationId(body.applicationId);
           setAppData({
@@ -583,10 +590,12 @@ export function ApplyDialog({
           <button
             type="button"
             onClick={handleAutomaticApply}
-            disabled={isStarting}
+            disabled={isStarting || captchaCooldown}
               className={`group box-border flex w-full min-w-0 items-start gap-3 rounded-2xl border p-4 text-left transition-all ${
               isStarting
                 ? "border-accent-border bg-accent-soft cursor-wait"
+                : captchaCooldown
+                ? "border-border bg-card-elevated opacity-60 cursor-not-allowed"
                 : "border-border bg-card hover:border-accent-border hover:bg-accent-soft cursor-pointer"
             }`}
           >
@@ -599,11 +608,17 @@ export function ApplyDialog({
             </span>
             <span className="flex-1 min-w-0">
               <span className="block text-xs font-bold text-foreground">
-                {isStarting ? "Starting AI Agent..." : "Apply Automatically using AI Agent"}
+                {isStarting
+                  ? "Starting AI Agent..."
+                  : captchaCooldown
+                  ? "Apply Manually Recommended"
+                  : "Apply Automatically using AI Agent"}
               </span>
               <span className="mt-0.5 block text-[11px] text-muted-foreground leading-relaxed">
                 {isStarting
                   ? "Setting up browser session and scanning the application form..."
+                  : captchaCooldown
+                  ? "This job asked for a CAPTCHA recently. Please apply manually, or try again in a few minutes."
                   : "JobBuddy opens the job form, scans the requirements, and fills it using your profile & resume."}
               </span>
             </span>
@@ -888,10 +903,11 @@ export function ApplyDialog({
             <Button
               size="sm"
               onClick={handleRetry}
+              disabled={captchaCooldown}
               className="w-full min-w-0 rounded-xl bg-accent text-xs font-semibold text-accent-foreground hover:bg-accent-hover sm:w-auto"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Try again</span>
+              <span>{captchaCooldown ? "Try again later" : "Try again"}</span>
             </Button>
           </div>
         </DialogFooter>

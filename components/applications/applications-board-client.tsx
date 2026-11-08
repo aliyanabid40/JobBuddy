@@ -282,6 +282,21 @@ export function ApplicationsBoardClient({
     );
   }, [applications]);
 
+  // Jobs where a recent CAPTCHA failure pauses auto-retry (per user + job).
+  const captchaCooldownJobIds = useMemo(() => {
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    const ids = new Set<string>();
+    for (const application of applications) {
+      if (
+        application.error_code === "CAPTCHA_REQUIRED" &&
+        new Date(application.updated_at).getTime() >= cutoff
+      ) {
+        ids.add(application.job_id);
+      }
+    }
+    return ids;
+  }, [applications]);
+
   // ── Counts for 5 Summary Cards ─────────────────────────────────────────────
   const counts = useMemo(() => {
     let inProgress = 0;
@@ -625,6 +640,7 @@ export function ApplicationsBoardClient({
             const meta = STATUS_META[statusKey] ?? STATUS_META.queued;
             const isNeedsInfo = app.status === "missing_info";
             const isFailed = app.status === "failed";
+            const captchaCooldown = captchaCooldownJobIds.has(app.job_id);
             const isCancellable =
               app.status === "queued" ||
               app.status === "scanning" ||
@@ -765,14 +781,16 @@ export function ApplicationsBoardClient({
                       title={app.job_title || "Role"}
                       company={app.company || "Company"}
                       existingApplicationId={app.id}
+                      captchaCooldown={captchaCooldown}
                       triggerButton={
                         <Button
                           size="sm"
                           variant="outline"
-                          className="text-xs rounded-xl flex items-center gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10"
+                          disabled={captchaCooldown}
+                          className="text-xs rounded-xl flex items-center gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 disabled:opacity-60"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Retry</span>
+                          <span>{captchaCooldown ? "Try again later" : "Retry"}</span>
                         </Button>
                       }
                     />
