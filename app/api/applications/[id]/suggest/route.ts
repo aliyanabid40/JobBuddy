@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { isSensitiveField } from "@/lib/applications/mapProfileToFields";
+import type { SemanticCategory } from "@/lib/automation-types";
 import {
   getGeminiApiKeys,
   createGeminiClient,
@@ -46,10 +47,11 @@ export async function POST(request: Request, props: RouteParams) {
       return NextResponse.json({ ok: false, error: "Invalid request payload" }, { status: 400 });
     }
 
-    const { label, category } = parsed.data;
+    const { label } = parsed.data;
+    const category = parsed.data.category ?? undefined;
 
     // Guardrail: Never suggest legal, work auth, or demographic answers!
-    if (isSensitiveField(label, category as any)) {
+    if (isSensitiveField(label, category as SemanticCategory | undefined)) {
       return NextResponse.json({
         ok: false,
         error: "Sensitive questions cannot be pre-filled by AI. Please choose an answer directly.",
@@ -113,8 +115,9 @@ Rules:
       ok: false,
       error: "Could not generate suggestion at this time.",
     });
-  } catch (error: any) {
-    return NextResponse.json({ ok: false, error: error?.message || "Server error" }, { status: 500 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Server error";
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
 

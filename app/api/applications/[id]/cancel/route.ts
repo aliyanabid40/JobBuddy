@@ -70,9 +70,10 @@ export async function POST(request: Request, props: RouteParams) {
     });
 
     return NextResponse.json({ ok: true, status: "cancelled" });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Server error";
     return NextResponse.json(
-      { ok: false, error: error?.message || "Server error" },
+      { ok: false, error: message },
       { status: 500 }
     );
   }

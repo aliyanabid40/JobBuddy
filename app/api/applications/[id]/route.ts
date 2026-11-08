@@ -55,9 +55,10 @@ export async function GET(request: Request, props: RouteParams) {
       events: eventsRes.data || [],
       answers: answersRes.data || [],
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Server error";
     return NextResponse.json(
-      { ok: false, error: error.message || "Server error" },
+      { ok: false, error: message },
       { status: 500 }
     );
   }

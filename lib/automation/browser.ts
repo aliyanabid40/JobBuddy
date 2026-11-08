@@ -155,7 +155,7 @@ function resolveModelConfig(): ModelConfig | undefined {
   const [maybeProvider, ...rest] = raw.split("/");
   const hasProvider =
     rest.length > 0 &&
-    (MODEL_PROVIDERS as readonly string[]).includes(maybeProvider as any);
+    (MODEL_PROVIDERS as readonly string[]).includes(maybeProvider);
 
   const modelName = (hasProvider ? raw : `openai/${raw}`) as ModelName;
 
