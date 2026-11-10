@@ -31,11 +31,19 @@ function capAtWordBoundary(text: string, max: number): string {
   return `${(boundary > 0 ? prefix.slice(0, boundary) : prefix).trimEnd()}…`;
 }
 
+/** Separators that commonly trail scraped job titles (" -", " |", " •", " –"). */
+const TRAILING_SEPARATOR = /[\s•|–—-]+$/u;
+
+/** Trim trailing separators and whitespace left behind by title scraping. */
+export function stripTrailingSeparators(text: string): string {
+  return text.replace(TRAILING_SEPARATOR, "").trimEnd();
+}
+
 export function shortenJobTitle(title: string, company?: string | null): string {
   let cleaned = collapseWhitespace(title)
     .replace(/\s*\[[^\]]{1,40}\]\s*/g, " ")
     .replace(/\s+\(#?[A-Z0-9-]{4,}\)\s*/gi, " ");
-  cleaned = collapseWhitespace(cleaned);
+  cleaned = stripTrailingSeparators(collapseWhitespace(cleaned));
   if (company?.trim()) {
     const escapedCompany = company.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const suffix = new RegExp(`\\s+at\\s+${escapedCompany}(?=\\s*(?:•|\\||–|—|-|$))`, "i");
@@ -47,7 +55,7 @@ export function shortenJobTitle(title: string, company?: string | null): string 
     if (isPlaceOrMode(tail)) break;
     role += ` • ${tail}`;
   }
-  return capAtWordBoundary(collapseWhitespace(role), 60);
+  return capAtWordBoundary(stripTrailingSeparators(collapseWhitespace(role)), 60);
 }
 
 export interface LocationSummary {

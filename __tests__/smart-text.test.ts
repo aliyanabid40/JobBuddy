@@ -20,6 +20,18 @@ describe("smart text utilities", () => {
     expect(shortenJobTitle("Senior Distributed Systems Platform Engineer for Cloud Infrastructure").length).toBeLessThanOrEqual(60);
   });
 
+  it("strips trailing separators and spaces from scraped titles", () => {
+    expect(shortenJobTitle("Applied Scientist Intern -")).toBe("Applied Scientist Intern");
+    expect(shortenJobTitle("Applied Scientist Intern |")).toBe("Applied Scientist Intern");
+    expect(shortenJobTitle("Applied Scientist Intern •")).toBe("Applied Scientist Intern");
+    expect(shortenJobTitle("Applied Scientist Intern –")).toBe("Applied Scientist Intern");
+    expect(shortenJobTitle("  Applied Scientist Intern -   ")).toBe("Applied Scientist Intern");
+  });
+
+  it("keeps internal separators while trimming only the trailing one", () => {
+    expect(shortenJobTitle("Applied Scientist Intern - NLP -")).toBe("Applied Scientist Intern • NLP");
+  });
+
   it("summarizes unique places and exposes work mode separately", () => {
     expect(summarizeLocations([
       "New York City", "San Francisco", "Austin", "Remote",
