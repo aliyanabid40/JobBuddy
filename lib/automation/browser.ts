@@ -639,6 +639,18 @@ export async function detectRequiredFields(
     // Give page 2 seconds for JS execution & DOM population
     await new Promise((resolve) => setTimeout(resolve, 2000));
 
+    // Diagnostic: what the "open page" step actually landed on (Part 0).
+    // No PII/keys — only the public job URL, title, and visible field count.
+    try {
+      console.log("[automation] opened job page", {
+        url: page.url(),
+        title: await page.title(),
+        visibleFields: await visibleControlCount(page),
+      });
+    } catch {
+      // Diagnostics must never break the run.
+    }
+
     // ── Check for blockers immediately (CAPTCHA waits for the solver) ──
     const initialHtml = await pageHtml(page);
     await handleCaptchaBlocker(page, detectBlocker(initialHtml, statusCode), onCaptchaEvent);
