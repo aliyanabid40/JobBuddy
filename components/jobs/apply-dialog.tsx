@@ -180,8 +180,10 @@ function phaseFromStatus(status: string): DialogPhase {
 }
 
 /**
- * Platforms that gate every application behind a login wall. Logins are never
- * automated, so automatic apply is disabled for these (manual apply still works).
+ * Platforms that commonly gate applications behind a login wall. Logins are
+ * never automated, so automatic apply is attempted; if a login wall is
+ * detected at runtime the run fails with LOGIN_REQUIRED and the credit is
+ * refunded. Manual apply still works as a fallback.
  */
 function isLoginWallPlatform(url: string): boolean {
   let host: string;
@@ -644,11 +646,11 @@ export function ApplyDialog({
           <button
             type="button"
             onClick={handleAutomaticApply}
-            disabled={isStarting || captchaCooldown || manualOnly}
+            disabled={isStarting || captchaCooldown}
               className={`group box-border flex w-full min-w-0 items-start gap-3 rounded-2xl border p-4 text-left transition-all ${
               isStarting
                 ? "border-accent-border bg-accent-soft cursor-wait"
-                : captchaCooldown || manualOnly
+                : captchaCooldown
                 ? "border-border bg-card-elevated opacity-60 cursor-not-allowed"
                 : "border-border bg-card hover:border-accent-border hover:bg-accent-soft cursor-pointer"
             }`}
@@ -664,8 +666,6 @@ export function ApplyDialog({
               <span className="block text-xs font-bold text-foreground">
                 {isStarting
                   ? "Starting AI Agent..."
-                  : manualOnly
-                  ? "Manual only (login required)"
                   : captchaCooldown
                   ? "Apply Manually Recommended"
                   : "Apply Automatically using AI Agent"}
@@ -674,7 +674,7 @@ export function ApplyDialog({
                 {isStarting
                   ? "Setting up browser session and scanning the application form..."
                   : manualOnly
-                  ? "Wellfound requires you to be logged in. Please apply manually."
+                  ? "Wellfound may require login. The AI will stop and refund your credit if a login wall is detected."
                   : captchaCooldown
                   ? "This job asked for a CAPTCHA recently. Please apply manually, or try again in a few minutes."
                   : "JobBuddy opens the job form, scans the requirements, and fills it using your profile & resume."}

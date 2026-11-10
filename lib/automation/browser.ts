@@ -593,15 +593,11 @@ export async function detectRequiredFields(
   const targetUrl = resolveApplicationUrl(url);
   const startTime = Date.now();
 
-  // Wellfound gates every application behind a login wall. Logins are never
-  // automated and passwords are never requested or stored, so fail fast
-  // (before a browser session is opened) with an actionable error.
-  if (detectPlatform(url) === "wellfound") {
-    throw new AutomationError(
-      "LOGIN_REQUIRED",
-      "Wellfound requires you to be logged in. Please apply manually."
-    );
-  }
+  // Wellfound (and similar platforms) gate applications behind a login wall.
+  // Logins are never automated and passwords are never requested or stored, so
+  // the runtime blocker detection (`detectBlocker`) is relied upon to surface a
+  // `login_wall` → LOGIN_REQUIRED with a refund. A blanket pre-session block is
+  // intentionally avoided so public job postings can still be processed.
 
   const session = await createAutomationSession(onSessionCreated);
   let stagehand: Stagehand | null = null;

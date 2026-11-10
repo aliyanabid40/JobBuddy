@@ -67,6 +67,10 @@ const LOGIN_WALL_PATTERNS = [
   /log\s+in\s+to\s+apply/i,
   /create\s+an\s+account\s+to\s+apply/i,
   /you\s+must\s+be\s+logged\s+in\s+to\s+view\s+this\s+job/i,
+  /sign\s+in\s+to\s+(continue|view|access)/i,
+  /log\s+in\s+to\s+(continue|view|access)/i,
+  /sign\s+up\s+to\s+(apply|continue|view)/i,
+  /continue\s+with\s+(google|apple|email)/i,
 ];
 
 /** Regex patterns for 404 / missing pages. */
