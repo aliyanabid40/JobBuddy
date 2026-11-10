@@ -2,6 +2,8 @@ import type { BlockerType } from "./guardrails";
 
 export const AUTOMATION_ERROR_CODES = [
   "BROWSER_SESSION_FAILED",
+  "BROWSER_AUTH_FAILED",
+  "BROWSER_QUOTA_EXHAUSTED",
   "PAGE_LOAD_TIMEOUT",
   "FORM_NOT_FOUND",
   "CAPTCHA_REQUIRED",
@@ -18,6 +20,10 @@ export type AutomationErrorCode = (typeof AUTOMATION_ERROR_CODES)[number];
 export const AUTOMATION_ERROR_MESSAGES: Record<AutomationErrorCode, string> = {
   BROWSER_SESSION_FAILED:
     "The secure browser session could not start. Please try again later.",
+  BROWSER_AUTH_FAILED:
+    "Automatic applications are temporarily unavailable. Please apply manually.",
+  BROWSER_QUOTA_EXHAUSTED:
+    "Automation is temporarily unavailable. Please try again later.",
   PAGE_LOAD_TIMEOUT:
     "The application page took too long to load. Please try again.",
   FORM_NOT_FOUND:
@@ -58,11 +64,30 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * Automation failure that carries an explicit error code, so it is never
+ * misclassified by the text heuristics below.
+ */
+export class AutomationError extends Error {
+  readonly code: AutomationErrorCode;
+
+  constructor(code: AutomationErrorCode, message: string) {
+    super(message);
+    this.name = "AutomationError";
+    this.code = code;
+  }
+}
+
+/** Codes that must never be retried (config / quota problems, not transients). */
+export const NON_RETRIABLE_AUTOMATION_CODES: ReadonlySet<AutomationErrorCode> =
+  new Set(["BROWSER_AUTH_FAILED", "BROWSER_QUOTA_EXHAUSTED"]);
+
 export function classifyAutomationFailure(
   error: unknown,
   stepId: string,
   blocker?: BlockerType
 ): AutomationErrorCode {
+  if (error instanceof AutomationError) return error.code;
   if (error instanceof Error && error.name === "AutomationFormNotFoundError") {
     return "FORM_NOT_FOUND";
   }

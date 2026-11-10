@@ -30,6 +30,7 @@ import {
 import type { BlockerType } from "@/lib/automation/guardrails";
 import {
   AUTOMATION_ERROR_MESSAGES,
+  NON_RETRIABLE_AUTOMATION_CODES,
   classifyAutomationFailure,
   getAutomationTechnicalMessage,
   getSafeAutomationError,
@@ -160,6 +161,7 @@ async function runAutomationStep<T>(
         const retryable =
           !(error instanceof AutomationFormNotFoundError) &&
           !(error instanceof NonRetriableError) &&
+          !NON_RETRIABLE_AUTOMATION_CODES.has(errorCode) &&
           blocker !== "captcha" &&
           blocker !== "job_closed" &&
           blocker !== "not_found" &&

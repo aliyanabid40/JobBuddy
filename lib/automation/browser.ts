@@ -43,6 +43,11 @@ import {
   fillAndSubmitForm,
   type FormFillResult,
 } from "./form-filler";
+import { AutomationError } from "./failure";
+import {
+  buildSessionLaunchOptions,
+  classifySessionFailure,
+} from "./session";
 
 // ─── Lazy loaders for Stagehand/Browserbase ─────────────────────────────────
 
@@ -551,35 +556,89 @@ async function handleCaptchaBlocker(
 
 // ─── 1. Session lifecycle ────────────────────────────────────────────────────
 
+function authFailureError(): AutomationError {
+  // Never log the values, only the env var names.
+  return new AutomationError(
+    "BROWSER_AUTH_FAILED",
+    "Session creation was rejected (auth). Check BROWSERBASE_API_KEY and BROWSERBASE_PROJECT_ID."
+  );
+}
+
+/**
+ * Launch a session with the full config; on a plan/feature/quota error retry
+ * ONCE with the minimal config (projectId + solveCaptchas + recordSession) and
+ * log which config worked.
+ */
+async function createSessionWithFallback(
+  launch: (minimal: boolean) => Promise<StagehandBrowser>
+): Promise<StagehandBrowser> {
+  try {
+    const browser = await launch(false);
+    console.log("[automation] Browserbase session created.", { config: "full" });
+    return browser;
+  } catch (error: unknown) {
+    const failure = classifySessionFailure(error);
+    console.error("[automation] Browserbase session creation failed.", {
+      kind: failure.kind,
+      status: failure.status,
+    });
+
+    if (failure.kind === "auth") throw authFailureError();
+
+    if (failure.kind === "plan" || failure.kind === "quota") {
+      try {
+        const browser = await launch(true);
+        console.warn(
+          "[automation] Browserbase session created with minimal config after a plan/quota error.",
+          { config: "minimal" }
+        );
+        return browser;
+      } catch (retryError: unknown) {
+        const retryFailure = classifySessionFailure(retryError);
+        if (retryFailure.kind === "auth") throw authFailureError();
+        throw new AutomationError(
+          "BROWSER_QUOTA_EXHAUSTED",
+          `Session creation is unavailable (${retryFailure.kind}${
+            retryFailure.status ? ` ${retryFailure.status}` : ""
+          }).`
+        );
+      }
+    }
+
+    throw new AutomationError(
+      "BROWSER_SESSION_FAILED",
+      `Browserbase session could not start (${failure.kind}${
+        failure.status ? ` ${failure.status}` : ""
+      }).`
+    );
+  }
+}
+
 export async function createAutomationSession(
   onSessionCreated?: (sessionId: string) => Promise<void>
 ): Promise<AutomationSession> {
   const { apiKey, projectId } = readCredentials();
   const { browserbase } = await getStagehandDeps();
 
-  // Advanced stealth requires a higher Browserbase plan; opt in via env only.
-  const advancedStealth = process.env.BROWSERBASE_ADVANCED_STEALTH === "true";
-
   // Launch through Stagehand so its browser extension is attached to the
   // Browserbase session; a manually created session cannot be driven.
-  const browser = await browserbase.launch({
-    apiKey,
-    projectId,
-    // Proxies are a paid-plan feature; only enable when explicitly opted in.
-    proxies: process.env.BROWSERBASE_USE_PROXIES === "true",
-    // Documented Browserbase session settings only (no third-party solvers).
-    browserSettings: {
-      solveCaptchas: true,
-      recordSession: true,
-      blockAds: true,
-      ...(advancedStealth ? { advancedStealth: true } : {}),
-    },
-  });
+  // Proxies / stealth / keepAlive default OFF (plan-limited) via env flags.
+  const launch = (minimal: boolean) =>
+    browserbase.launch({
+      apiKey,
+      projectId,
+      ...buildSessionLaunchOptions(undefined, minimal),
+    });
+
+  const browser = await createSessionWithFallback(launch);
 
   const sessionId = browser.sessionId;
   if (!sessionId) {
     await browser.close().catch(() => undefined);
-    throw new Error("The Browserbase session did not return a session id.");
+    throw new AutomationError(
+      "BROWSER_SESSION_FAILED",
+      "The Browserbase session did not return a session id."
+    );
   }
 
   try {
