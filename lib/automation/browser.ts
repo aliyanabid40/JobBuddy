@@ -593,6 +593,16 @@ export async function detectRequiredFields(
   const targetUrl = resolveApplicationUrl(url);
   const startTime = Date.now();
 
+  // Wellfound gates every application behind a login wall. Logins are never
+  // automated and passwords are never requested or stored, so fail fast
+  // (before a browser session is opened) with an actionable error.
+  if (detectPlatform(url) === "wellfound") {
+    throw new AutomationError(
+      "LOGIN_REQUIRED",
+      "Wellfound requires you to be logged in. Please apply manually."
+    );
+  }
+
   const session = await createAutomationSession(onSessionCreated);
   let stagehand: Stagehand | null = null;
   const browser = session.browser;

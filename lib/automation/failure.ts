@@ -8,6 +8,7 @@ export const AUTOMATION_ERROR_CODES = [
   "FORM_NOT_FOUND",
   "CAPTCHA_REQUIRED",
   "JOB_CLOSED",
+  "LOGIN_REQUIRED",
   "LLM_ERROR",
   "SCAN_FAILED",
   "FILL_FAILED",
@@ -32,6 +33,8 @@ export const AUTOMATION_ERROR_MESSAGES: Record<AutomationErrorCode, string> = {
     "This job asks for a CAPTCHA. Please apply manually.",
   JOB_CLOSED:
     "This job is closed and is no longer accepting applications.",
+  LOGIN_REQUIRED:
+    "Wellfound requires you to be logged in. Please apply manually.",
   LLM_ERROR:
     "The AI service is temporarily unavailable. Please try again later.",
   SCAN_FAILED:
@@ -80,7 +83,7 @@ export class AutomationError extends Error {
 
 /** Codes that must never be retried (config / quota problems, not transients). */
 export const NON_RETRIABLE_AUTOMATION_CODES: ReadonlySet<AutomationErrorCode> =
-  new Set(["BROWSER_AUTH_FAILED", "BROWSER_QUOTA_EXHAUSTED"]);
+  new Set(["BROWSER_AUTH_FAILED", "BROWSER_QUOTA_EXHAUSTED", "LOGIN_REQUIRED"]);
 
 export function classifyAutomationFailure(
   error: unknown,
@@ -93,6 +96,7 @@ export function classifyAutomationFailure(
   }
   if (blocker === "captcha") return "CAPTCHA_REQUIRED";
   if (blocker === "job_closed") return "JOB_CLOSED";
+  if (blocker === "login_wall") return "LOGIN_REQUIRED";
   if (blocker === "not_found") return "FORM_NOT_FOUND";
   if (blocker === "timeout") return "PAGE_LOAD_TIMEOUT";
 
