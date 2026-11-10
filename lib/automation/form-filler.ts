@@ -137,6 +137,62 @@ async function humanPause(page: Page): Promise<void> {
 }
 
 /**
+ * Bring a field into view before filling it. The deterministic selector path
+ * keeps the session replay smooth (visible scrolling) and the label fallback
+ * covers controls that only expose their text.
+ */
+async function scrollFieldIntoView(
+  page: Page,
+  field: DetectedField
+): Promise<void> {
+  try {
+    if (field.selector) {
+      const control = page.locator(field.selector).first();
+      if ((await control.count()) > 0) {
+        await control.scrollTo(0.5);
+        await page.waitForTimeout(200);
+        return;
+      }
+    }
+  } catch {
+    // Fall through to label-based scrolling.
+  }
+
+  const label = field.label || field.key;
+  try {
+    await page.evaluate((fieldLabel: string) => {
+      const normalize = (value: string) =>
+        value.toLowerCase().replace(/\s+/g, " ").trim();
+      const controls = Array.from(
+        document.querySelectorAll("input, select, textarea")
+      );
+      const match = controls.find((control) => {
+        const element = control as HTMLInputElement;
+        const id = element.getAttribute("id");
+        const labelEl = id
+          ? document.querySelector(`label[for="${CSS.escape(id)}"]`)
+          : null;
+        return (
+          normalize(labelEl?.textContent ?? "") === normalize(fieldLabel) ||
+          normalize(element.getAttribute("aria-label") ?? "") === normalize(fieldLabel)
+        );
+      });
+      if (match) {
+        (match as HTMLElement).scrollIntoView({
+          block: "center",
+          inline: "center",
+        });
+      } else {
+        window.scrollBy(0, Math.round(window.innerHeight * 0.6));
+      }
+    }, label);
+    await page.waitForTimeout(200);
+  } catch {
+    // Scrolling must never block form filling.
+  }
+}
+
+/**
  * Execute a single field fill with Stagehand act() and verification.
  */
 export async function fillSingleField(
@@ -533,6 +589,10 @@ export async function fillAndSubmitForm(input: {
     const mapping = mappingByKey.get(field.key);
     let value = mapping?.value?.trim() ?? "";
 
+    // Scroll the control into view first so the session replay shows the
+    // agent moving through the form before each value is entered.
+    await scrollFieldIntoView(page, field);
+
     if (field.type === "file") {
       if (!resumeUrl) {
         if (field.required) unresolvedFields.push(field);
@@ -605,6 +665,10 @@ export async function fillAndSubmitForm(input: {
     };
   }
 
+  // Required consent/privacy checkboxes are part of the form: tick them so the
+  // form is genuinely complete before we verify (dry run never submits).
+  await checkRequiredConsents(stagehand, page);
+
   const preSubmit = await verifyFormBeforeSubmit(page);
   if (preSubmit.hasErrors) {
     return {
@@ -624,7 +688,7 @@ export async function fillAndSubmitForm(input: {
       dryRun: true,
       logs,
       unresolvedFields: [],
-      confirmationText: "Dry run complete. The application was not submitted.",
+      confirmationText: "Dry run finished: form filled, not submitted",
     };
   }
 

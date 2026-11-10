@@ -989,7 +989,7 @@ export const applyToJob = inngest.createFunction(
     }
 
     if (finalResult.dryRun) {
-      const message = "Dry run complete. The application was not submitted.";
+      const message = "Dry run finished: form filled, not submitted";
       await updateApplication(applicationId, {
         status: "dry_run",
         status_message: message,
