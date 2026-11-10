@@ -24,7 +24,7 @@ import type {
 } from "@browserbasehq/stagehand";
 import { z } from "zod";
 
-import { resolveApplicationUrl } from "./adapters/index";
+import { detectPlatform, resolveApplicationUrl } from "./adapters/index";
 import { inferSemanticCategory } from "./field-semantics";
 export { isDryRun } from "./field-semantics";
 import {
@@ -48,12 +48,16 @@ import {
   buildSessionLaunchOptions,
   classifySessionFailure,
 } from "./session";
+import type { CookieBannerOutcome } from "./dismissCookieBanner";
 import {
-  dismissCookieBanner,
-  type CookieBannerOutcome,
-} from "./dismissCookieBanner";
+  ensureApplicationForm,
+  AutomationFormNotFoundError,
+  type ApplicationFormReporter,
+} from "./ensureApplicationForm";
 
 export type { CookieBannerOutcome };
+export type { ApplicationFormReporter };
+export { AutomationFormNotFoundError };
 
 // ─── Lazy loaders for Stagehand/Browserbase ─────────────────────────────────
 
@@ -86,13 +90,6 @@ export class BlockerDetectedError extends Error {
     this.name = "BlockerDetectedError";
     this.blocker = blocker;
     this.friendlyMessage = msg;
-  }
-}
-
-export class AutomationFormNotFoundError extends Error {
-  constructor() {
-    super("No visible application form was found after opening the apply flow.");
-    this.name = "AutomationFormNotFoundError";
   }
 }
 
@@ -357,101 +354,25 @@ async function visibleControlCount(page: Page): Promise<number> {
 
 type CookieBannerReporter = (outcome: CookieBannerOutcome) => Promise<void>;
 
-async function handleCookieBanner(
-  page: Page,
-  stagehand: Stagehand,
-  onCookieBanner?: CookieBannerReporter
-): Promise<void> {
-  const result = await dismissCookieBanner(page, stagehand);
-  console.log("[automation] cookie banner", {
-    outcome: result.outcome,
-    bannerFound: result.bannerFound,
-    attempts: result.attempts,
-  });
-  if (onCookieBanner) await onCookieBanner(result.outcome);
-}
-
-async function waitForVisibleForm(page: Page, timeoutMs = 8_000): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if ((await visibleControlCount(page)) > 0) return true;
-    await page.waitForTimeout(400);
-  }
-  return (await visibleControlCount(page)) > 0;
-}
-
+/**
+ * Normalise the current page so it shows the job's application form.
+ * Delegates the whole open→form flow to `ensureApplicationForm` (Part 3).
+ */
 async function prepareApplicationPage(
   stagehand: Stagehand,
   browser: StagehandBrowser,
   initialPage: Page,
-  onCookieBanner?: CookieBannerReporter
+  jobUrl: string,
+  onCookieBanner?: CookieBannerReporter,
+  onApplicationForm?: ApplicationFormReporter
 ): Promise<Page> {
-  let page = initialPage;
-  await handleCookieBanner(page, stagehand, onCookieBanner);
-
-  if (await waitForVisibleForm(page, 1_500)) return page;
-
-  const applySelectors = [
-    'button:has-text("Apply for this job")',
-    'a:has-text("Apply for this job")',
-    'button:has-text("Apply")',
-    'a:has-text("Apply")',
-  ];
-  for (const selector of applySelectors) {
-    try {
-      const applyControl = page.locator(selector).first();
-      if (await applyControl.count() > 0 && await applyControl.isVisible()) {
-        await applyControl.click({ timeout: 3_000 });
-        break;
-      }
-    } catch {
-      // Continue through the supported apply entry points.
-    }
-  }
-
-  await page.waitForTimeout(500);
-  const pagesAfterApply = await browser.context.pages();
-  const newestPage = pagesAfterApply[pagesAfterApply.length - 1];
-  if (newestPage && newestPage.pageId !== page.pageId) {
-    page = newestPage;
-    await browser.context.setActivePage(page);
-  }
-  await handleCookieBanner(page, stagehand, onCookieBanner);
-  if (await waitForVisibleForm(page)) return page;
-
-  const iframeUrls = await page.evaluate(() =>
-    Array.from(document.querySelectorAll("iframe"))
-      .map((frame) => frame.getAttribute("src"))
-      .filter((src): src is string => Boolean(src))
+  const result = await ensureApplicationForm(
+    initialPage,
+    detectPlatform(jobUrl),
+    jobUrl,
+    { stagehand, browser, onCookieBanner, onApplicationForm }
   );
-
-  for (const iframeUrl of iframeUrls) {
-    let target: URL;
-    try {
-      target = new URL(iframeUrl, await page.url());
-    } catch {
-      continue;
-    }
-    if (target.protocol !== "https:" && target.protocol !== "http:") continue;
-
-    const framePage = await browser.context.newPage();
-    try {
-      await framePage.goto(target.toString(), {
-        waitUntil: "domcontentloaded",
-        timeout: 15_000,
-      });
-      await handleCookieBanner(framePage, stagehand, onCookieBanner);
-      if (await waitForVisibleForm(framePage, 4_000)) {
-        page = framePage;
-        await browser.context.setActivePage(page);
-        return page;
-      }
-    } catch {
-      await framePage.close().catch(() => undefined);
-    }
-  }
-
-  throw new AutomationFormNotFoundError();
+  return result.page;
 }
 
 async function pageHtml(page: Page): Promise<string> {
@@ -666,7 +587,8 @@ export async function detectRequiredFields(
   url: string,
   onSessionCreated?: (sessionId: string) => Promise<void>,
   onCaptchaEvent?: (phase: CaptchaPhase) => Promise<void>,
-  onCookieBanner?: CookieBannerReporter
+  onCookieBanner?: CookieBannerReporter,
+  onApplicationForm?: ApplicationFormReporter
 ): Promise<FieldDetectionResult> {
   const targetUrl = resolveApplicationUrl(url);
   const startTime = Date.now();
@@ -716,7 +638,14 @@ export async function detectRequiredFields(
     const initialHtml = await pageHtml(page);
     await handleCaptchaBlocker(page, detectBlocker(initialHtml, statusCode), onCaptchaEvent);
 
-    page = await prepareApplicationPage(stagehand, browser, page, onCookieBanner);
+    page = await prepareApplicationPage(
+      stagehand,
+      browser,
+      page,
+      url,
+      onCookieBanner,
+      onApplicationForm
+    );
 
     // Re-check blockers after interaction
     const updatedHtml = await pageHtml(page);
@@ -786,6 +715,7 @@ export async function fillApplicationForm(input: {
   dryRun: boolean;
   onSessionCreated?: (sessionId: string) => Promise<void>;
   onCookieBanner?: CookieBannerReporter;
+  onApplicationForm?: ApplicationFormReporter;
 }): Promise<FormFillResult> {
   const targetUrl = resolveApplicationUrl(input.url);
   const session = await createAutomationSession(input.onSessionCreated);
@@ -812,7 +742,9 @@ export async function fillApplicationForm(input: {
       stagehand,
       browser,
       page,
-      input.onCookieBanner
+      input.url,
+      input.onCookieBanner,
+      input.onApplicationForm
     );
     return await fillAndSubmitForm({
       stagehand,

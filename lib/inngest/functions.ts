@@ -27,6 +27,7 @@ import {
   AutomationFormNotFoundError,
   type CaptchaPhase,
   type CookieBannerOutcome,
+  type ApplicationFormReporter,
 } 
 from "@/lib/automation/browser";
 import { cookieBannerTimelineMessage } from "@/lib/automation/dismissCookieBanner";
@@ -139,6 +140,20 @@ function cookieBannerReporter(
       cookieBannerTimelineMessage(outcome),
       { stepKey: `cookie-banner-${outcome}`, attempt }
     );
+  };
+}
+
+/** Timeline reporter for the "open page → form" normalisation (Part 3). */
+function applicationFormReporter(
+  applicationId: string,
+  userId: string,
+  attempt: number
+): ApplicationFormReporter {
+  return async (message, stepKey) => {
+    await logApplicationEvent(applicationId, userId, "application_form", message, {
+      stepKey,
+      attempt,
+    });
   };
 }
 
@@ -650,7 +665,8 @@ export const applyToJob = inngest.createFunction(
             captchaMessages[phase],
             { stepKey: `captcha-${phase}`, attempt }
           );
-        }, cookieBannerReporter(applicationId, userId, attempt));
+        }, cookieBannerReporter(applicationId, userId, attempt),
+        applicationFormReporter(applicationId, userId, attempt));
         await logApplicationEvent(
           applicationId,
           userId,
@@ -851,6 +867,7 @@ export const applyToJob = inngest.createFunction(
             );
           },
           onCookieBanner: cookieBannerReporter(applicationId, userId, attempt),
+          onApplicationForm: applicationFormReporter(applicationId, userId, attempt),
         });
         if (!result.success && result.unresolvedFields.length === 0) {
           throw new Error(`Submit failed: ${result.error ?? "The job site did not confirm completion."}`);
