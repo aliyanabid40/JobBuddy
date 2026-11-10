@@ -32,6 +32,7 @@ import type {
 import { validateAnswerForField } from "../applications/mapProfileToFields";
 import { isDryRun } from "./field-semantics";
 export { isDryRun };
+import { dismissCookieBanner } from "./dismissCookieBanner";
 
 export const STAGEHAND_FORM_FILLER_SYSTEM_PROMPT =
   "You are filling a job application on behalf of the candidate. " +
@@ -128,32 +129,6 @@ Respond with JSON only in this format: { "answer": "your chosen answer string" }
   }
 
   return null;
-}
-
-/**
- * Dismiss cookie consent banners or privacy overlays if present on the page.
- */
-export async function dismissBlockers(page: Page): Promise<void> {
-  try {
-    const bannerSelectors = [
-      'button:has-text("Accept All")',
-      'button:has-text("Accept Cookies")',
-      'button:has-text("I Agree")',
-      'button:has-text("Got it")',
-      '#onetrust-accept-btn-handler',
-      '.cookie-banner button',
-    ];
-    for (const selector of bannerSelectors) {
-      const el = page.locator(selector).first();
-      if (await el.count()) {
-        await el.click();
-        await page.waitForTimeout(1000);
-        break;
-      }
-    }
-  } catch {
-    // Non-fatal
-  }
 }
 
 /** Small, human-like pause between individual actions (300–900 ms). */
@@ -552,7 +527,7 @@ export async function fillAndSubmitForm(input: {
   const logs: FillLogEntry[] = [];
   const unresolvedFields: DetectedField[] = [];
 
-  await dismissBlockers(page);
+  await dismissCookieBanner(page, stagehand);
 
   for (const field of fields) {
     const mapping = mappingByKey.get(field.key);

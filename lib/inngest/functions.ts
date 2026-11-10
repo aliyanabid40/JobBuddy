@@ -26,7 +26,10 @@ import {
   BlockerDetectedError,
   AutomationFormNotFoundError,
   type CaptchaPhase,
-} from "@/lib/automation/browser";
+  type CookieBannerOutcome,
+} 
+from "@/lib/automation/browser";
+import { cookieBannerTimelineMessage } from "@/lib/automation/dismissCookieBanner";
 import type { BlockerType } from "@/lib/automation/guardrails";
 import {
   AUTOMATION_ERROR_MESSAGES,
@@ -121,6 +124,23 @@ export async function logApplicationEvent(
 }
 
 type InngestStepRunner = GetStepTools<typeof inngest>;
+
+/** Timeline reporter for cookie-banner outcomes (idempotent per step key). */
+function cookieBannerReporter(
+  applicationId: string,
+  userId: string,
+  attempt: number
+): (outcome: CookieBannerOutcome) => Promise<void> {
+  return async (outcome) => {
+    await logApplicationEvent(
+      applicationId,
+      userId,
+      "cookie_banner",
+      cookieBannerTimelineMessage(outcome),
+      { stepKey: `cookie-banner-${outcome}`, attempt }
+    );
+  };
+}
 
 function getBlocker(error: unknown): BlockerType | undefined {
   return error instanceof BlockerDetectedError ? error.blocker : undefined;
@@ -630,7 +650,7 @@ export const applyToJob = inngest.createFunction(
             captchaMessages[phase],
             { stepKey: `captcha-${phase}`, attempt }
           );
-        });
+        }, cookieBannerReporter(applicationId, userId, attempt));
         await logApplicationEvent(
           applicationId,
           userId,
@@ -830,6 +850,7 @@ export const applyToJob = inngest.createFunction(
               { stepKey: `fill-session-${pass + 1}`, attempt }
             );
           },
+          onCookieBanner: cookieBannerReporter(applicationId, userId, attempt),
         });
         if (!result.success && result.unresolvedFields.length === 0) {
           throw new Error(`Submit failed: ${result.error ?? "The job site did not confirm completion."}`);

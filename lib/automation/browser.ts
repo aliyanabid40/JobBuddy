@@ -48,6 +48,12 @@ import {
   buildSessionLaunchOptions,
   classifySessionFailure,
 } from "./session";
+import {
+  dismissCookieBanner,
+  type CookieBannerOutcome,
+} from "./dismissCookieBanner";
+
+export type { CookieBannerOutcome };
 
 // ─── Lazy loaders for Stagehand/Browserbase ─────────────────────────────────
 
@@ -349,26 +355,20 @@ async function visibleControlCount(page: Page): Promise<number> {
   );
 }
 
-async function acceptCookieBanners(page: Page): Promise<void> {
-  const selectors = [
-    'button:has-text("Accept all")',
-    'button:has-text("Accept cookies")',
-    'button:has-text("Accept and continue")',
-    'button:has-text("I agree")',
-    'button:has-text("Allow all")',
-  ];
+type CookieBannerReporter = (outcome: CookieBannerOutcome) => Promise<void>;
 
-  for (const selector of selectors) {
-    try {
-      const button = page.locator(selector).first();
-      if (await button.count() > 0 && await button.isVisible()) {
-        await button.click({ timeout: 1500 });
-        break;
-      }
-    } catch {
-      // A missing or non-interactive cookie control is not a form failure.
-    }
-  }
+async function handleCookieBanner(
+  page: Page,
+  stagehand: Stagehand,
+  onCookieBanner?: CookieBannerReporter
+): Promise<void> {
+  const result = await dismissCookieBanner(page, stagehand);
+  console.log("[automation] cookie banner", {
+    outcome: result.outcome,
+    bannerFound: result.bannerFound,
+    attempts: result.attempts,
+  });
+  if (onCookieBanner) await onCookieBanner(result.outcome);
 }
 
 async function waitForVisibleForm(page: Page, timeoutMs = 8_000): Promise<boolean> {
@@ -383,10 +383,11 @@ async function waitForVisibleForm(page: Page, timeoutMs = 8_000): Promise<boolea
 async function prepareApplicationPage(
   stagehand: Stagehand,
   browser: StagehandBrowser,
-  initialPage: Page
+  initialPage: Page,
+  onCookieBanner?: CookieBannerReporter
 ): Promise<Page> {
   let page = initialPage;
-  await acceptCookieBanners(page);
+  await handleCookieBanner(page, stagehand, onCookieBanner);
 
   if (await waitForVisibleForm(page, 1_500)) return page;
 
@@ -415,7 +416,7 @@ async function prepareApplicationPage(
     page = newestPage;
     await browser.context.setActivePage(page);
   }
-  await acceptCookieBanners(page);
+  await handleCookieBanner(page, stagehand, onCookieBanner);
   if (await waitForVisibleForm(page)) return page;
 
   const iframeUrls = await page.evaluate(() =>
@@ -439,7 +440,7 @@ async function prepareApplicationPage(
         waitUntil: "domcontentloaded",
         timeout: 15_000,
       });
-      await acceptCookieBanners(framePage);
+      await handleCookieBanner(framePage, stagehand, onCookieBanner);
       if (await waitForVisibleForm(framePage, 4_000)) {
         page = framePage;
         await browser.context.setActivePage(page);
@@ -664,7 +665,8 @@ export async function createAutomationSession(
 export async function detectRequiredFields(
   url: string,
   onSessionCreated?: (sessionId: string) => Promise<void>,
-  onCaptchaEvent?: (phase: CaptchaPhase) => Promise<void>
+  onCaptchaEvent?: (phase: CaptchaPhase) => Promise<void>,
+  onCookieBanner?: CookieBannerReporter
 ): Promise<FieldDetectionResult> {
   const targetUrl = resolveApplicationUrl(url);
   const startTime = Date.now();
@@ -714,7 +716,7 @@ export async function detectRequiredFields(
     const initialHtml = await pageHtml(page);
     await handleCaptchaBlocker(page, detectBlocker(initialHtml, statusCode), onCaptchaEvent);
 
-    page = await prepareApplicationPage(stagehand, browser, page);
+    page = await prepareApplicationPage(stagehand, browser, page, onCookieBanner);
 
     // Re-check blockers after interaction
     const updatedHtml = await pageHtml(page);
@@ -783,6 +785,7 @@ export async function fillApplicationForm(input: {
   profileSummary: string;
   dryRun: boolean;
   onSessionCreated?: (sessionId: string) => Promise<void>;
+  onCookieBanner?: CookieBannerReporter;
 }): Promise<FormFillResult> {
   const targetUrl = resolveApplicationUrl(input.url);
   const session = await createAutomationSession(input.onSessionCreated);
@@ -805,7 +808,12 @@ export async function fillApplicationForm(input: {
     await page.waitForTimeout(2000);
     await handleCaptchaBlocker(page, detectBlocker(await pageHtml(page), response?.status()));
 
-    const normalizedPage = await prepareApplicationPage(stagehand, browser, page);
+    const normalizedPage = await prepareApplicationPage(
+      stagehand,
+      browser,
+      page,
+      input.onCookieBanner
+    );
     return await fillAndSubmitForm({
       stagehand,
       page: normalizedPage,
