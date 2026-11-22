@@ -1,6 +1,6 @@
 import "server-only";
 
-import { patchRun } from "@/lib/applications/runs";
+import { patchRun, nextStepAttempt } from "@/lib/applications/runs";
 import type { ApplyStep } from "@/lib/applications/runs";
 
 /**
@@ -99,6 +99,18 @@ export function createStepRecorder(
         ok,
       };
 
+      /*
+       * Count how many times this node performed this action so the run
+       * checkpoint carries a real attempts_per_step map. Bookkeeping only —
+       * a failed counter write must never abort the apply run.
+       */
+      let attempt = 1;
+      try {
+        attempt = await nextStepAttempt(run.id, `${step.node}:${step.action}`);
+      } catch {
+        // Ignore: the step log below is the durable record.
+      }
+
       observations.push(entry);
       if (step.captureCheckpoint) {
         screenshots.push({
@@ -116,7 +128,7 @@ export function createStepRecorder(
         `Step ${stepNumber} · ${step.node} · ${step.action}: ${step.result}`,
         {
           stepKey: `run_step_${stepNumber}`,
-          attempt: 1,
+          attempt,
           stepNumber,
           node: step.node,
           action: step.action,
