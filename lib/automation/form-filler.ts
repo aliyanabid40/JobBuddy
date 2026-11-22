@@ -408,6 +408,16 @@ export async function fillSingleField(
             if (!actResult.data.success) continue;
             chosenStrategy = "semantic_select";
           }
+        } else if (attempts > 1) {
+          /*
+           * Read-back failed on the previous attempt. Click first so the
+           * control gets real focus (many React inputs ignore a programmatic
+           * fill until they have been interacted with), clear it, then retype.
+           */
+          await target.click({ timeout: 5000 }).catch(() => undefined);
+          await target.fill("");
+          await target.fill(validatedValue);
+          chosenStrategy = "click_then_type";
         } else {
           await target.fill(validatedValue);
           chosenStrategy = "native_fill";
