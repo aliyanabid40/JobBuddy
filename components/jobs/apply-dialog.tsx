@@ -118,6 +118,7 @@ interface ApplicationRow {
   missing_fields?: FieldMapping[] | null;
   error?: string | null;
   browserbase_session_id?: string | null;
+  browserbase_session_url?: string | null;
   error_code?: string | null;
   failed_step?: string | null;
   attempt_count?: number;
@@ -418,15 +419,15 @@ export function ApplyDialog({
     let timer: number | undefined;
     const pollIfNeeded = () => {
       const active = !appData || isActiveApplicationStatus(appData.status);
-      if (realtimeUnavailable && active && document.visibilityState === "visible") {
+      if (active && document.visibilityState === "visible") {
         void fetchLatest();
       }
     };
     if (realtimeUnavailable) {
       pollIfNeeded();
-      timer = window.setInterval(pollIfNeeded, 8000);
-      document.addEventListener("visibilitychange", pollIfNeeded);
     }
+    timer = window.setInterval(pollIfNeeded, 8000);
+    document.addEventListener("visibilitychange", pollIfNeeded);
 
     return () => {
       if (timer !== undefined) window.clearInterval(timer);
@@ -434,6 +435,36 @@ export function ApplyDialog({
       void supabase.removeChannel(channel);
     };
   }, [applicationId, appData?.status, open, realtimeUnavailable]);
+
+  // ── AskUser interrupt: auto-open the missing-answers dialog ───────────────
+  // When the run pauses (status flips to `missing_info`) we surface the dialog
+  // and raise an alert immediately, instead of waiting for the user to hunt
+  // for the "Fill missing information" button. Re-armed on every new set of
+  // missing fields, and once the user closes the dialog we stay quiet until a
+  // different set of questions appears.
+  const autoPromptedMissingRef = React.useRef<string | null>(null);
+  const missingSignature = React.useMemo(
+    () => (appData?.missing_fields ?? []).map((field) => field.fieldKey).join("|"),
+    [appData?.missing_fields]
+  );
+
+  React.useEffect(() => {
+    if (!open || phase !== "missing_info") {
+      autoPromptedMissingRef.current = null;
+      return;
+    }
+    if (!applicationId || missingSignature.length === 0) return;
+    if (autoPromptedMissingRef.current === missingSignature) return;
+    autoPromptedMissingRef.current = missingSignature;
+
+    setShowMissingInfoDialog(true);
+    toast.add({
+      type: "info",
+      title: "More information needed",
+      description: "Answer a few application questions so the AI agent can continue.",
+      timeout: 10000,
+    });
+  }, [phase, open, applicationId, missingSignature]);
 
   // ── Handlers ─────────────────────────────────────────────────────────────
 
@@ -717,6 +748,7 @@ export function ApplyDialog({
             <BrowserbaseSessionActions
               applicationId={applicationId}
               sessionId={appData?.browserbase_session_id}
+              sessionUrl={appData?.browserbase_session_url}
               active={["queued", "scanning", "in_progress"].includes(appStatus ?? "")}
               compact
             />
@@ -757,10 +789,13 @@ export function ApplyDialog({
         {renderDialogHeader()}
 
         <DialogScrollBody>
-        <div className="box-border w-full min-w-0 space-y-2 rounded-2xl border border-warning-border bg-card p-4">
+        <div
+          role="alert"
+          className="box-border w-full min-w-0 space-y-2 rounded-2xl border border-warning-border bg-card p-4"
+        >
           <div className="flex items-center gap-2 text-xs font-bold text-warning">
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>Missing Answers Required</span>
+            <span>Missing info — needs your answer</span>
           </div>
           <p className="break-words [overflow-wrap:anywhere] text-xs text-warning leading-relaxed">
             {statusMessage ||
@@ -822,7 +857,7 @@ export function ApplyDialog({
 
         {applicationId && (
           <div className="box-border flex w-full min-w-0 flex-wrap items-center gap-3">
-            <BrowserbaseSessionActions applicationId={applicationId} sessionId={appData?.browserbase_session_id} active={false} compact />
+            <BrowserbaseSessionActions applicationId={applicationId} sessionId={appData?.browserbase_session_id} sessionUrl={appData?.browserbase_session_url} active={false} compact />
             {canApplyManually && <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-accent-text hover:underline">Open job posting</a>}
             <Link href="/dashboard/jobs" onClick={() => handleOpenChange(false)} className="text-xs font-semibold text-muted-foreground hover:underline">Back to Jobs</Link>
           </div>
@@ -893,7 +928,7 @@ export function ApplyDialog({
 
         {applicationId && (
           <div className="box-border flex w-full min-w-0 flex-wrap items-center gap-3">
-            <BrowserbaseSessionActions applicationId={applicationId} sessionId={appData?.browserbase_session_id} active={false} compact />
+            <BrowserbaseSessionActions applicationId={applicationId} sessionId={appData?.browserbase_session_id} sessionUrl={appData?.browserbase_session_url} active={false} compact />
             {canApplyManually && <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-accent-text hover:underline">Open job posting</a>}
             <Link href="/dashboard/jobs" onClick={() => handleOpenChange(false)} className="text-xs font-semibold text-muted-foreground hover:underline">Back to Jobs</Link>
           </div>
