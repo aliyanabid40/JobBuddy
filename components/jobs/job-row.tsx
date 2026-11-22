@@ -226,8 +226,10 @@ export function JobRow({
                   className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-accent-border bg-accent-soft text-accent-text cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <CheckCircle2 className="w-3 h-3" />
-                  <span>
-                    Applied {application?.updated_at ? formatRelativeTime(application.updated_at) : ""}
+                  <span suppressHydrationWarning>
+                    {application?.updated_at
+                      ? `Applied ${formatRelativeTime(application.updated_at)}`
+                      : "Applied"}
                   </span>
                 </button>
               )}
@@ -351,7 +353,7 @@ export function JobRow({
             {relativeTime && (
               <div className="flex items-center gap-1 text-[11px] text-muted-foreground pt-0.5">
                 <Clock className="w-3 h-3 text-muted-foreground flex-shrink-0" />
-                <span>Posted {relativeTime}</span>
+                <span suppressHydrationWarning>Posted {relativeTime}</span>
               </div>
             )}
           </div>

@@ -44,6 +44,7 @@ export interface ApplicationItem {
   status: string;
   status_message: string | null;
   browserbase_session_id?: string | null;
+  browserbase_session_url?: string | null;
   missing_fields?: FieldMapping[] | null;
   error?: string | null;
   error_code?: string | null;
@@ -394,7 +395,7 @@ export function ApplicationsBoardClient({
   }, [groupedApplications, activeTab, platformFilter, searchQuery, sortBy]);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 pb-16 space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6 pb-16">
       {/* 1. Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -712,11 +713,11 @@ export function ApplicationsBoardClient({
                     )}
 
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-[11px] text-muted-foreground">
-                      <span>Started {formatRelativeTime(app.created_at)}</span>
+                      <span suppressHydrationWarning>Started {formatRelativeTime(app.created_at)}</span>
                       {["submitted", "failed", "cancelled"].includes(app.status) && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span>
+                          <span suppressHydrationWarning>
                             {app.status === "submitted" ? "Submitted" : app.status === "failed" ? "Failed" : "Cancelled"}{" "}
                             {formatRelativeTime(app.updated_at)}
                           </span>
@@ -732,7 +733,10 @@ export function ApplicationsBoardClient({
                         <ul className="space-y-2 border-t border-border px-3 py-2">
                           {earlier.map((attempt) => (
                             <li key={attempt.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-[11px]">
-                              <span className="min-w-0 break-words text-muted-foreground">
+                              <span
+                                className="min-w-0 break-words text-muted-foreground"
+                                suppressHydrationWarning
+                              >
                                 {STATUS_META[attempt.status as ApplicationStatus]?.label ?? attempt.status}
                                 {" · Started "}{formatRelativeTime(attempt.created_at)}
                               </span>
@@ -752,6 +756,7 @@ export function ApplicationsBoardClient({
                   <BrowserbaseSessionActions
                     applicationId={app.id}
                     sessionId={app.browserbase_session_id}
+                    sessionUrl={app.browserbase_session_url}
                     active={isActiveStatus(app.status)}
                     compact
                   />
