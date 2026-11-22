@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { resolveBrowserbaseSessionUrl } from "@/lib/applications/browserbase-url";
 
 interface SessionInfo {
   sessionId: string | null;
@@ -22,6 +23,8 @@ interface SessionInfo {
 interface BrowserbaseSessionActionsProps {
   applicationId: string;
   sessionId: string | null | undefined;
+  /** Stored Browserbase session/replay URL from the database. */
+  sessionUrl?: string | null;
   active: boolean;
   compact?: boolean;
 }
@@ -29,6 +32,7 @@ interface BrowserbaseSessionActionsProps {
 export function BrowserbaseSessionActions({
   applicationId,
   sessionId,
+  sessionUrl,
   active,
   compact = false,
 }: BrowserbaseSessionActionsProps) {
@@ -39,8 +43,11 @@ export function BrowserbaseSessionActions({
   const [replayOpen, setReplayOpen] = React.useState(false);
   const [replayError, setReplayError] = React.useState<string | null>(null);
   const videoRef = React.useRef<HTMLVideoElement>(null);
-  const showDashboardLink =
-    process.env.NEXT_PUBLIC_SHOW_BROWSERBASE_LINK === "true";
+
+  const dashboardReplayUrl = resolveBrowserbaseSessionUrl(
+    sessionId,
+    session?.replayUrl ?? sessionUrl
+  );
 
   const fetchSession = React.useCallback(async (): Promise<SessionInfo | null> => {
     if (!sessionId) return null;
@@ -79,6 +86,18 @@ export function BrowserbaseSessionActions({
       if (!video) return;
       const source = `/api/applications/${encodeURIComponent(applicationId)}/session/replay`;
       try {
+        // The route answers with JSON when the recording cannot be embedded
+        // (expired, or a session that spans several pages).
+        const probe = await fetch(source, { cache: "no-store" });
+        if (disposed) return;
+        if (!probe.ok) {
+          const body = (await probe.json().catch(() => null)) as { error?: string } | null;
+          setReplayError(
+            body?.error || "This browser replay is unavailable or expired."
+          );
+          return;
+        }
+
         const { default: Hls } = await import("hls.js");
         if (disposed) return;
         if (Hls.isSupported()) {
@@ -106,7 +125,7 @@ export function BrowserbaseSessionActions({
     };
   }, [applicationId, replayOpen, session?.replayExpired]);
 
-  if (!sessionId) return null;
+  if (!sessionId && !dashboardReplayUrl) return null;
 
   async function openSession() {
     const current = await fetchSession();
@@ -115,46 +134,45 @@ export function BrowserbaseSessionActions({
       setLiveOpen(true);
       return;
     }
-    if (showDashboardLink) return;
     setReplayError(null);
     setReplayOpen(true);
   }
 
-  const dashboardReplayUrl =
-    session?.replayUrl ??
-    `https://browserbase.com/sessions/${encodeURIComponent(sessionId)}`;
-
   return (
     <>
-      {showDashboardLink && sessionId && !active ? (
-        <a
-          href={dashboardReplayUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
-        >
-          <ExternalLink className="size-3.5" />
-          View Browserbase Session
-        </a>
-      ) : (
-        <Button
-          type="button"
-          variant="outline"
-          size={compact ? "sm" : "default"}
-          onClick={openSession}
-          disabled={loading}
-          className="min-w-0 max-w-full rounded-xl"
-        >
-          {loading ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : (
-            <MonitorPlay className="size-3.5" />
-          )}
-          <span className="break-words">
-            {session?.running || (!session && active) ? "Watch live" : "View session replay"}
-          </span>
-        </Button>
-      )}
+      <div className="flex w-full min-w-0 flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
+        {sessionId ? (
+          <Button
+            type="button"
+            variant="outline"
+            size={compact ? "sm" : "default"}
+            onClick={openSession}
+            disabled={loading}
+            className="min-w-0 max-w-full rounded-xl"
+          >
+            {loading ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <MonitorPlay className="size-3.5" />
+            )}
+            <span className="break-words">
+              {session?.running || (!session && active) ? "Watch live" : "View session replay"}
+            </span>
+          </Button>
+        ) : null}
+
+        {dashboardReplayUrl ? (
+          <a
+            href={dashboardReplayUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+          >
+            <ExternalLink className="size-3.5" />
+            Browserbase Session Replay
+          </a>
+        ) : null}
+      </div>
 
       {message && <span role="status" className="w-full text-xs text-muted-foreground">{message}</span>}
 
@@ -190,38 +208,47 @@ export function BrowserbaseSessionActions({
         </DialogContent>
       </Dialog>
 
-      {!showDashboardLink && (
-        <Dialog open={replayOpen} onOpenChange={setReplayOpen}>
-          <DialogContent
-            style={{ width: "min(560px, calc(100vw - 32px))", maxWidth: "none", maxHeight: "90vh", overflowY: "auto", padding: 24, boxSizing: "border-box" }}
-            className="box-border grid w-[min(560px,calc(100vw-32px))] max-w-none min-w-0 grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-border bg-card p-6 [&>*]:box-border [&>*]:w-full [&>*]:min-w-0"
-          >
-            <DialogHeader className="min-w-0">
-              <DialogTitle className="break-words text-base font-bold">
-                Browserbase session replay
-              </DialogTitle>
-              <DialogDescription className="text-xs">
-                Recorded steps from your application session.
-              </DialogDescription>
-            </DialogHeader>
-            {session?.replayExpired ? (
-              <p className="rounded-xl border border-border bg-card-elevated p-4 text-sm text-muted-foreground">
-                Replay expired. Browserbase recordings are retained for about 30 days.
-              </p>
-            ) : (
-              <video
-                ref={videoRef}
-                controls
-                playsInline
-                className="aspect-video w-full rounded-xl border border-border bg-black"
-              />
-            )}
-            {replayError && (
-              <p role="alert" className="text-xs text-destructive">{replayError}</p>
-            )}
-          </DialogContent>
-        </Dialog>
-      )}
+      <Dialog open={replayOpen} onOpenChange={setReplayOpen}>
+        <DialogContent
+          style={{ width: "min(560px, calc(100vw - 32px))", maxWidth: "none", maxHeight: "90vh", overflowY: "auto", padding: 24, boxSizing: "border-box" }}
+          className="box-border grid w-[min(560px,calc(100vw-32px))] max-w-none min-w-0 grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-border bg-card p-6 [&>*]:box-border [&>*]:w-full [&>*]:min-w-0"
+        >
+          <DialogHeader className="min-w-0">
+            <DialogTitle className="break-words text-base font-bold">
+              Browserbase session replay
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Recorded steps from your application session.
+            </DialogDescription>
+          </DialogHeader>
+          {session?.replayExpired ? (
+            <p className="rounded-xl border border-border bg-card-elevated p-4 text-sm text-muted-foreground">
+              Replay expired. Browserbase recordings are retained for about 30 days.
+            </p>
+          ) : (
+            <video
+              ref={videoRef}
+              controls
+              playsInline
+              className="aspect-video w-full rounded-xl border border-border bg-black"
+            />
+          )}
+          {replayError && (
+            <p role="alert" className="text-xs text-destructive">{replayError}</p>
+          )}
+          {dashboardReplayUrl ? (
+            <a
+              href={dashboardReplayUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-text hover:underline"
+            >
+              <ExternalLink className="size-3.5" />
+              Open Browserbase Session Replay
+            </a>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

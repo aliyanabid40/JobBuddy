@@ -17,7 +17,6 @@ import { NonRetriableError, type GetStepTools } from "inngest";
 import { z } from "zod";
 import { inngest } from "@/lib/inngest/client";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { detectPlatform } from "@/lib/automation/adapters";
 import {
   detectRequiredFields,
   isAutomationConfigured,
@@ -49,6 +48,8 @@ import {
   mapProfileToFields,
   getSafeMappingSummary,
 } from "@/lib/applications/mapProfileToFields";
+import { buildBrowserbaseSessionUrl } from "@/lib/applications/browserbase-url";
+import { attachSession, startRun } from "@/lib/applications/runs";
 import {
   assertTransition,
   InvalidStateTransitionError,
@@ -64,6 +65,7 @@ import { isDryRun } from "@/lib/automation/form-filler";
 import { refundApplicationCredit as refundReservedApplicationCredit } from "@/lib/applications/credits";
 import type {
   ApplyProfileSnapshot,
+  DetectedPlatform,
   FieldMapping,
   ProfileEducation,
   ProfileExperience,
@@ -119,8 +121,10 @@ export async function logApplicationEvent(
     });
     if (error) throw error;
   } catch (err) {
+    // The timeline is an audit trail, not a control input: a transient database
+    // hiccup must never abort an application that is otherwise proceeding
+    // normally, nor turn into a misleading "apply manually" failure.
     console.warn("[inngest] logApplicationEvent failed.", getSafeAutomationError(err));
-    throw err;
   }
 }
 
@@ -147,12 +151,12 @@ function cookieBannerReporter(
 function applicationFormReporter(
   applicationId: string,
   userId: string,
-  attempt: number
+  _attempt: number
 ): ApplicationFormReporter {
   return async (message, stepKey) => {
     await logApplicationEvent(applicationId, userId, "application_form", message, {
       stepKey,
-      attempt,
+      attempt: 1,
     });
   };
 }
@@ -582,7 +586,7 @@ export const applyToJob = inngest.createFunction(
     const loadResult = await runAutomationStep(step, "load-application", applicationId, async () => {
       const { data: appRow, error } = await supabase
         .from("job_applications")
-        .select("id, user_id, job_id, status, job_url, platform")
+        .select("id, user_id, job_id, status, job_url, canonical_apply_url, platform")
         .eq("id", applicationId)
         .maybeSingle();
 
@@ -626,7 +630,13 @@ export const applyToJob = inngest.createFunction(
         loadProfileSnapshot(userId),
         loadSavedAnswers(userId),
       ]);
-      return { profile, savedAnswers, jobUrl: appRow.job_url };
+      return {
+        profile,
+        savedAnswers,
+        jobUrl: appRow.job_url,
+        canonicalApplyUrl: appRow.canonical_apply_url,
+        platform: appRow.platform,
+      };
     });
 
     if (!isAutomationConfigured()) {
@@ -635,16 +645,34 @@ export const applyToJob = inngest.createFunction(
       );
     }
 
+    /*
+     * Phase 1: open the run checkpoint before any browser work. The run holds
+     * the plan, filled/missing fields and the Browserbase replay link, so a
+     * failure at any later step stays inspectable and resumable.
+     */
+    const run = await startRun({
+      applicationId,
+      userId,
+      jobUrl: loadResult.canonicalApplyUrl || loadResult.jobUrl,
+      platform: loadResult.platform,
+      resumeJson: loadResult.profile,
+      resumePdfPath: loadResult.profile.resume?.storage_path ?? null,
+    });
+
     const detectionResult = await runAutomationStep(
       step,
       "scan-form-fields",
       applicationId,
       async (attempt) => {
-        const result = await detectRequiredFields(loadResult.jobUrl, async (sessionId) => {
+        const result = await detectRequiredFields(
+          loadResult.canonicalApplyUrl || loadResult.jobUrl,
+          async (sessionId) => {
+          const replayUrl = buildBrowserbaseSessionUrl(sessionId);
           await updateApplication(applicationId, {
             browserbase_session_id: sessionId,
-            browserbase_session_url: null,
+            browserbase_session_url: replayUrl,
           });
+          await attachSession(run.id, sessionId, replayUrl);
           await logApplicationEvent(
             applicationId,
             userId,
@@ -666,13 +694,18 @@ export const applyToJob = inngest.createFunction(
             { stepKey: `captcha-${phase}`, attempt }
           );
         }, cookieBannerReporter(applicationId, userId, attempt),
-        applicationFormReporter(applicationId, userId, attempt));
+          applicationFormReporter(applicationId, userId, attempt),
+          {
+            originalUrl: loadResult.jobUrl,
+            platform: loadResult.platform as DetectedPlatform,
+          }
+        );
         await logApplicationEvent(
           applicationId,
           userId,
           "form_detected",
-          `Found ${result.fields.length} application field(s).`,
-          { fieldCount: result.fields.length, stepKey: "scan-form-fields", attempt }
+          `Fields detected: ${result.fields.length}`,
+          { fieldCount: result.fields.length, stepKey: "fields-detected", attempt: 1 }
         );
         return result;
       }
@@ -680,8 +713,11 @@ export const applyToJob = inngest.createFunction(
 
     const fields = detectionResult.fields;
     await runAutomationStep(step, "save-platform-schema", applicationId, async () => {
-      const platform = detectPlatform(loadResult.jobUrl);
-      const domain = extractDomainFromUrl(loadResult.jobUrl);
+      const platform = loadResult.platform as DetectedPlatform;
+      const domain = extractDomainFromUrl(detectionResult.applicationUrl);
+      await updateApplication(applicationId, {
+        canonical_apply_url: detectionResult.applicationUrl,
+      });
       if (platform !== "unsupported") {
         await savePlatformSchema(supabase, platform, domain, fields);
       }
@@ -847,17 +883,21 @@ export const applyToJob = inngest.createFunction(
         }
 
         const result = await fillApplicationForm({
-          url: loadResult.jobUrl,
+          url: detectionResult.applicationUrl,
+          fallbackUrl: loadResult.jobUrl,
+          platform: loadResult.platform as DetectedPlatform,
           fields,
           mappings,
           resumeUrl: signedResume.signedUrl,
           profileSummary,
           dryRun,
           onSessionCreated: async (sessionId) => {
+            const replayUrl = buildBrowserbaseSessionUrl(sessionId);
             await updateApplication(applicationId, {
               browserbase_session_id: sessionId,
-              browserbase_session_url: null,
+              browserbase_session_url: replayUrl,
             });
+            await attachSession(run.id, sessionId, replayUrl);
             await logApplicationEvent(
               applicationId,
               userId,

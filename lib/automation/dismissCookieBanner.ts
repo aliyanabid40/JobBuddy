@@ -14,6 +14,7 @@
  */
 
 import type { Page, Stagehand } from "@browserbasehq/stagehand";
+import { timeAutomationCall } from "./diagnostics";
 
 export type ConsentAction = "reject" | "dismiss" | "accept";
 export type CookieBannerOutcome = "rejected" | "dismissed" | "accepted" | "none";
@@ -328,10 +329,12 @@ async function pageInteractive(page: Page): Promise<boolean> {
 
 async function stagehandReject(stagehand: Stagehand, page: Page): Promise<boolean> {
   try {
-    await stagehand.act(
-      "If a cookie consent banner is visible, click ONLY the option that rejects or declines cookies, " +
-        "or 'necessary only' / 'only essential'. Never click Accept, Allow all, Manage or Customize. " +
-        "If no cookie banner is visible, do nothing."
+    await timeAutomationCall("cookie.reject.act", () =>
+      stagehand.act(
+        "If a cookie consent banner is visible, click ONLY the option that rejects or declines cookies, " +
+          "or 'necessary only' / 'only essential'. Never click Accept, Allow all, Manage or Customize. " +
+          "If no cookie banner is visible, do nothing."
+      )
     );
     await page.waitForTimeout(400);
     return true;

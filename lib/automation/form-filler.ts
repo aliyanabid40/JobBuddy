@@ -33,6 +33,7 @@ import { validateAnswerForField } from "../applications/mapProfileToFields";
 import { isDryRun } from "./field-semantics";
 export { isDryRun };
 import { dismissCookieBanner } from "./dismissCookieBanner";
+import { timeAutomationCall } from "./diagnostics";
 
 export const STAGEHAND_FORM_FILLER_SYSTEM_PROMPT =
   "You are filling a job application on behalf of the candidate. " +
@@ -225,8 +226,10 @@ export async function fillSingleField(
       await humanPause(page);
       let selector = field.selector;
       if (!selector || attempts > 1) {
-        const observed = await stagehand.observe(
-          `Locate the ${field.type} control for the question "${label}".`
+        const observed = await timeAutomationCall("fill-field.observe", () =>
+          stagehand.observe(
+            `Locate the ${field.type} control for the question "${label}".`
+          )
         );
         selector =
           observed.data.find((item) => typeof item.selector === "string")?.selector ??
@@ -253,12 +256,16 @@ export async function fillSingleField(
           const checkboxInstruction = field.options?.length
             ? `In the question "${label}", check the exact option "${option}".`
             : `Check the required checkbox labelled "${label}".`;
-          const actResult = await stagehand.act(checkboxInstruction);
+          const actResult = await timeAutomationCall("fill-checkbox.act", () =>
+            stagehand.act(checkboxInstruction)
+          );
           if (!actResult.data.success) {
             actionFailed = true;
             if (actResult.data.message?.includes("No action found")) {
-              await stagehand.observe(
-                `Find the checkbox labelled "${label}" and its available options.`
+              await timeAutomationCall("fill-checkbox.observe", () =>
+                stagehand.observe(
+                  `Find the checkbox labelled "${label}" and its available options.`
+                )
               );
             }
             break;
@@ -287,7 +294,9 @@ export async function fillSingleField(
             await target.selectOption([optionValue]);
             chosenStrategy = "native_select";
           } else {
-            const actResult = await stagehand.act(instruction);
+            const actResult = await timeAutomationCall("fill-select.act", () =>
+              stagehand.act(instruction)
+            );
             if (!actResult.data.success) continue;
             chosenStrategy = "semantic_select";
           }
@@ -305,11 +314,15 @@ export async function fillSingleField(
           chosenStrategy = field.type === "radio" ? "radio_option_act" : "semantic_act";
         }
 
-        const actResult = await stagehand.act(instruction);
+        const actResult = await timeAutomationCall("fill-field.act", () =>
+          stagehand.act(instruction)
+        );
         if (!actResult.data.success) {
           if (actResult.data.message?.includes("No action found")) {
-            await stagehand.observe(
-              `Find the visible control labelled "${label}" and its available options.`
+            await timeAutomationCall("fill-field-retry.observe", () =>
+              stagehand.observe(
+                `Find the visible control labelled "${label}" and its available options.`
+              )
             );
           }
           continue;
@@ -425,8 +438,10 @@ export async function uploadResume(
 ): Promise<{ success: boolean; strategy: string; attempts: number; error?: string }> {
   let selector = field.selector;
   try {
-    const observed = await stagehand.observe(
-      `Find the resume or CV file upload control labelled "${field.label}".`
+    const observed = await timeAutomationCall("fill-resume.observe", () =>
+      stagehand.observe(
+        `Find the resume or CV file upload control labelled "${field.label}".`
+      )
     );
     selector =
       observed.data.find((item) => typeof item.selector === "string")?.selector ??
@@ -694,8 +709,10 @@ export async function fillAndSubmitForm(input: {
 
   await humanPause(page);
   const startUrl = await page.url();
-  const submitResult = await stagehand.act(
-    `${STAGEHAND_FORM_FILLER_SYSTEM_PROMPT} Click the final Submit Application button now.`
+  const submitResult = await timeAutomationCall("submit.act", () =>
+    stagehand.act(
+      `${STAGEHAND_FORM_FILLER_SYSTEM_PROMPT} Click the final Submit Application button now.`
+    )
   );
   if (!submitResult.data.success) {
     return {
