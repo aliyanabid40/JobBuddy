@@ -8,7 +8,7 @@
  *   - idle: Choose Manual Apply vs AI Agent
  *   - starting: Immediate click lock, spinner & "Starting AI Agent..."
  *   - tracking: Company logo, title, live 7-stage animated stepper, Realtime + 4s polling
- *   - missing_info: Alert banner + "Fill missing information" button -> MissingInfoDialog
+ *   - missing_info: Alert banner + "Fill Missing Data" button -> MissingInfoDialog
  *   - submitted: Checkmark success screen with links
  *   - failed: Friendly error description + "Try again" / "Apply manually"
  *   - Pre-queueing errors: credits, duplicates, network errors with clear copy
@@ -416,7 +416,6 @@ export function ApplyDialog({
       )
       .subscribe((status: string) => setRealtimeUnavailable(status !== "SUBSCRIBED"));
 
-    let timer: number | undefined;
     const pollIfNeeded = () => {
       const active = !appData || isActiveApplicationStatus(appData.status);
       if (active && document.visibilityState === "visible") {
@@ -426,11 +425,11 @@ export function ApplyDialog({
     if (realtimeUnavailable) {
       pollIfNeeded();
     }
-    timer = window.setInterval(pollIfNeeded, 8000);
+    const timer = window.setInterval(pollIfNeeded, 8000);
     document.addEventListener("visibilitychange", pollIfNeeded);
 
     return () => {
-      if (timer !== undefined) window.clearInterval(timer);
+      window.clearInterval(timer);
       document.removeEventListener("visibilitychange", pollIfNeeded);
       void supabase.removeChannel(channel);
     };
@@ -439,7 +438,7 @@ export function ApplyDialog({
   // ── AskUser interrupt: auto-open the missing-answers dialog ───────────────
   // When the run pauses (status flips to `missing_info`) we surface the dialog
   // and raise an alert immediately, instead of waiting for the user to hunt
-  // for the "Fill missing information" button. Re-armed on every new set of
+  // for the "Fill Missing Data" button. Re-armed on every new set of
   // missing fields, and once the user closes the dialog we stay quiet until a
   // different set of questions appears.
   const autoPromptedMissingRef = React.useRef<string | null>(null);
@@ -817,7 +816,7 @@ export function ApplyDialog({
             onClick={() => setShowMissingInfoDialog(true)}
             className="w-full min-w-0 rounded-xl bg-accent px-4 text-xs font-semibold text-accent-foreground hover:bg-accent-hover sm:w-auto"
           >
-            Fill missing information
+            Fill Missing Data
           </Button>
         </DialogFooter>
 

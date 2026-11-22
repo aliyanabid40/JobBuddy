@@ -9,7 +9,8 @@
  *   - Status & status message / reason
  *   - Vertical timeline from application_events with formatted timestamps
  *   - Read-only list of submitted answers
- *   - Action buttons (Fill missing info, Retry, Cancel, Open posting)
+ *   - Session Replay link at the bottom of the record
+ *   - Action buttons (Fill Missing Data, Retry, Cancel, Open posting)
  */
 
 import React, { useState, useEffect, useRef } from "react";
@@ -23,6 +24,7 @@ import {
   Ban,
   Loader2,
   FileText,
+  MonitorPlay,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CompanyLogo } from "@/components/jobs/company-logo";
@@ -79,6 +81,7 @@ export interface ApplicationDetailsDrawerProps {
     status: string;
     status_message: string | null;
     browserbase_session_id?: string | null;
+    browserbase_session_url?: string | null;
     missing_fields?: FieldMapping[] | null;
     error?: string | null;
     error_code?: string | null;
@@ -265,7 +268,7 @@ export function ApplicationDetailsDrawer({
             </div>
           )}
 
-          {/* Quick Links (Job Posting, Session Replay) */}
+          {/* Quick Links (Job Posting) */}
           <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
             {application.job_url && (
               <a
@@ -278,13 +281,6 @@ export function ApplicationDetailsDrawer({
                 <span>Open original posting</span>
               </a>
             )}
-
-            <BrowserbaseSessionActions
-              applicationId={application.id}
-              sessionId={application.browserbase_session_id}
-              active={["queued", "scanning", "in_progress"].includes(application.status)}
-              compact
-            />
             <Link href="/dashboard/jobs" onClick={onClose} className="inline-flex min-h-9 items-center rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted">
               Back to Jobs
             </Link>
@@ -383,6 +379,22 @@ export function ApplicationDetailsDrawer({
               </ol>
             )}
           </div>
+
+          {/* Session Replay — pinned to the bottom of the record */}
+          <div className="space-y-3 border-t border-border pt-6">
+            <div className="flex items-center gap-2">
+              <MonitorPlay className="w-4 h-4 text-muted-foreground" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Session Replay
+              </h3>
+            </div>
+            <BrowserbaseSessionActions
+              applicationId={application.id}
+              sessionId={application.browserbase_session_id}
+              sessionUrl={application.browserbase_session_url}
+              active={["queued", "scanning", "in_progress"].includes(application.status)}
+            />
+          </div>
         </div>
 
         {/* Footer Actions */}
@@ -407,7 +419,7 @@ export function ApplicationDetailsDrawer({
                 onClick={onFillMissingInfo}
                 className="w-full min-w-0 text-xs font-semibold bg-accent text-accent-foreground hover:bg-accent-hover rounded-xl sm:w-auto"
               >
-                Fill missing info
+                Fill Missing Data
               </Button>
             )}
 

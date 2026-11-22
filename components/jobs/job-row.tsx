@@ -377,7 +377,7 @@ export function JobRow({
                 className="flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-warning-soft text-warning hover:bg-warning-soft/80 border border-warning-border shadow-xs"
               >
                 <AlertCircle className="w-3.5 h-3.5" />
-                <span>Fill missing info</span>
+                <span>Fill Missing Data</span>
               </Button>
             ) : isInFlight ? (
               <ApplyDialog

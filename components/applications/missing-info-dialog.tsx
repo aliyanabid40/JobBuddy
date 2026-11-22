@@ -482,7 +482,7 @@ export function MissingInfoDialog({
                 Saved! Resuming...
               </>
             ) : (
-              "Save & Continue"
+              "Fill Missing Data"
             )}
           </Button>
         </DialogFooter>

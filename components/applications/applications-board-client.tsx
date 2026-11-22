@@ -194,7 +194,7 @@ export function ApplicationsBoardClient({
                 description: row.status_message || "Complete the missing answers to continue.",
                 timeout: 10000,
                 actionProps: {
-                  children: "Fill missing information",
+                  children: "Fill Missing Data",
                   onClick: () => setSelectedAppForMissing(row),
                 },
               });
@@ -785,7 +785,7 @@ export function ApplicationsBoardClient({
                       onClick={() => setSelectedAppForMissing(app)}
                       className="text-xs font-semibold bg-warning-soft text-warning hover:bg-warning-soft/80 border border-warning-border rounded-xl"
                     >
-                      Fill missing info
+                      Fill Missing Data
                     </Button>
                   )}
 
