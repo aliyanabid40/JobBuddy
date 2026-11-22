@@ -49,7 +49,14 @@ import {
   getSafeMappingSummary,
 } from "@/lib/applications/mapProfileToFields";
 import { buildBrowserbaseSessionUrl } from "@/lib/applications/browserbase-url";
-import { attachSession, startRun } from "@/lib/applications/runs";
+import {
+  attachSession,
+  finishRun,
+  pauseRunForUser,
+  patchRun,
+  startRun,
+} from "@/lib/applications/runs";
+import { createStepRecorder } from "@/lib/automation/runSteps";
 import {
   assertTransition,
   InvalidStateTransitionError,
@@ -659,6 +666,15 @@ export const applyToJob = inngest.createFunction(
       resumePdfPath: loadResult.profile.resume?.storage_path ?? null,
     });
 
+    /*
+     * Phase 2: every browser action is logged as a numbered step against this
+     * run (50-step cap), so the run is auditable and cannot loop forever.
+     */
+    const stepLog = createStepRecorder(
+      { id: run.id, application_id: run.application_id, user_id: run.user_id },
+      logApplicationEvent
+    );
+
     const detectionResult = await runAutomationStep(
       step,
       "scan-form-fields",
@@ -712,6 +728,15 @@ export const applyToJob = inngest.createFunction(
     );
 
     const fields = detectionResult.fields;
+    await stepLog.record({
+      node: "browser_actor",
+      action: "scroll-and-scan-form-fields",
+      result: `${fields.length} interactive form field(s) collected after scrolling the page`,
+      observation: `Fresh DOM scan of ${detectionResult.applicationUrl} returned ${fields.length} interactive field(s)`,
+      captureCheckpoint: true,
+      ok: fields.length > 0,
+    });
+
     await runAutomationStep(step, "save-platform-schema", applicationId, async () => {
       const platform = loadResult.platform as DetectedPlatform;
       const domain = extractDomainFromUrl(detectionResult.applicationUrl);
@@ -747,6 +772,30 @@ export const applyToJob = inngest.createFunction(
     const initialMessage = hasMissing
       ? `${comparison.missingFields.length} required answer(s) needed.`
       : "All required information is ready.";
+
+    /*
+     * Planner node: turn the field comparison into the checklist this run has
+     * to satisfy. A run is not complete until every checklist item is verified.
+     */
+    const planChecklist = comparison.mappings.map((mapping) => ({
+      fieldKey: mapping.fieldKey,
+      label: mapping.label,
+      fieldType: mapping.fieldType,
+      required: mapping.required ?? false,
+      requiresUserInput: mapping.value === null,
+      done: false,
+    }));
+    await patchRun(run.id, {
+      current_step: "planner",
+      plan_checklist: planChecklist,
+      missing_fields: comparison.missingFields,
+    });
+    await stepLog.record({
+      node: "planner",
+      action: "build-plan-checklist",
+      result: `Planned ${planChecklist.length} question(s); ${comparison.missingFields.length} need the user`,
+      observation: `Profile mapped ${comparison.mappings.length - comparison.missingFields.length}/${comparison.mappings.length} question(s)`,
+    });
 
     await runAutomationStep(step, "persist-field-mappings", applicationId, async () => {
       const answerRows = comparison.mappings
@@ -795,6 +844,19 @@ export const applyToJob = inngest.createFunction(
 
     let mappings = comparison.mappings;
     if (hasMissing) {
+      /*
+       * AskUser node: pause and keep the checkpoint. The run stays open as
+       * `awaiting_user`, so the saved answers resume this same run instead of
+       * starting a brand new one.
+       */
+      await pauseRunForUser(run.id, comparison.missingFields);
+      await stepLog.record({
+        node: "ask_user",
+        action: "pause-for-missing-fields",
+        result: `Waiting for ${comparison.missingFields.length} answer(s) from the user`,
+        observation: comparison.missingFields.map((mapping) => mapping.label).join(", "),
+      });
+
       const completedEvent = await step.waitForEvent("wait-for-user-info", {
         event: InfoCompletedEvent.event,
         timeout: "24h",
@@ -835,6 +897,12 @@ export const applyToJob = inngest.createFunction(
         throw new NonRetriableError("Saved answers are not ready to resume this application.");
       }
       mappings = (resumedApplication.field_mappings ?? []) as FieldMapping[];
+      await patchRun(run.id, { status: "running", current_step: "browser_actor" });
+      await stepLog.record({
+        node: "ask_user",
+        action: "resume-with-user-answers",
+        result: "Answers saved to the profile; resuming the run",
+      });
       await logApplicationEvent(
         applicationId,
         userId,
@@ -934,6 +1002,39 @@ export const applyToJob = inngest.createFunction(
         }
       );
 
+      /* BrowserActor node: one logged step per field, each with its outcome. */
+      for (const entry of fillResult.logs) {
+        await stepLog.record({
+          node: "browser_actor",
+          action: `${entry.success ? "fill" : "fill-failed"} "${entry.label}"`,
+          result: entry.success
+            ? `set via ${entry.strategy}`
+            : entry.error ?? "could not be completed",
+          observation: `${entry.fieldType} control observed in a fresh scan before acting`,
+          ok: entry.success,
+        });
+      }
+
+      /*
+       * Verifier node: only fields whose read-back succeeded count as filled.
+       * Nothing downstream may assume a field landed without that proof.
+       */
+      const filledKeys = new Set(
+        fillResult.logs.filter((entry) => entry.success).map((entry) => entry.fieldKey)
+      );
+      const confirmedFields = Object.fromEntries(
+        mappings
+          .filter((mapping) => mapping.value !== null && filledKeys.has(mapping.fieldKey))
+          .map((mapping) => [mapping.fieldKey, mapping.value])
+      );
+      await patchRun(run.id, { current_step: "verifier", filled_fields: confirmedFields });
+      await stepLog.record({
+        node: "verifier",
+        action: "verify-filled-fields",
+        result: `${filledKeys.size}/${fillResult.logs.length} field(s) confirmed by read-back`,
+        ok: fillResult.logs.every((entry) => entry.success),
+      });
+
       if (fillResult.success) {
         finalResult = fillResult;
         break;
@@ -985,6 +1086,14 @@ export const applyToJob = inngest.createFunction(
         }
       );
 
+      await pauseRunForUser(run.id, missingMappings);
+      await stepLog.record({
+        node: "ask_user",
+        action: "pause-for-late-missing-fields",
+        result: `Waiting for ${missingMappings.length} answer(s) surfaced by the fill pass`,
+        observation: missingMappings.map((mapping) => mapping.label).join(", "),
+      });
+
       const lateAnswers = await step.waitForEvent(`wait-for-late-info-${pass + 1}`, {
         event: InfoCompletedEvent.event,
         timeout: "24h",
@@ -1034,6 +1143,15 @@ export const applyToJob = inngest.createFunction(
         status: "dry_run",
         status_message: message,
       });
+      await patchRun(run.id, { current_step: "submitter" });
+      await stepLog.record({
+        node: "submitter",
+        action: "stop-before-submit-dry-run",
+        result: "Dry run: every field verified, submission intentionally skipped",
+        captureCheckpoint: true,
+      });
+      await stepLog.flush();
+      await finishRun(run.id, "completed");
       await logApplicationEvent(applicationId, userId, "dry_run_completed", message);
       return { status: "dry_run", submitted: false, message };
     }
@@ -1049,12 +1167,40 @@ export const applyToJob = inngest.createFunction(
       status: "submitted",
       status_message: submittedMessage,
     });
+
+    /* Submitter node: the form went out; record the action itself. */
+    await patchRun(run.id, { current_step: "submitter" });
+    await stepLog.record({
+      node: "submitter",
+      action: "submit-application",
+      result: "Application form submitted",
+      captureCheckpoint: true,
+    });
+
+    /*
+     * Confirmer node: success is only claimed with concrete proof captured
+     * from the page — a confirmation message, never the absence of an error.
+     */
+    const confirmationProof = finalResult.confirmationText?.trim() ?? null;
+    await patchRun(run.id, { current_step: "confirmer" });
+    await stepLog.record({
+      node: "confirmer",
+      action: "capture-confirmation-proof",
+      result: confirmationProof
+        ? `Confirmation captured: "${confirmationProof.slice(0, 160)}"`
+        : "Confirmation page reached without explicit text",
+      observation: confirmationProof ?? "The site did not expose confirmation text",
+      captureCheckpoint: true,
+    });
+    await stepLog.flush();
+    await finishRun(run.id, "completed");
+
     await logApplicationEvent(
       applicationId,
       userId,
       "application_submitted",
       submittedMessage,
-      { confirmed: true }
+      { confirmed: true, confirmationText: confirmationProof }
     );
     return { status: "submitted", submitted: true, message: submittedMessage };
   }

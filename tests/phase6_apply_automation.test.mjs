@@ -5,6 +5,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   canTransition,
@@ -42,6 +43,132 @@ import {
 } from "../lib/automation/platform-schemas.ts";
 
 import { inferSemanticCategory, isDryRun } from "../lib/automation/field-semantics.ts";
+import {
+  isApplicationFieldSignal,
+  isExpectedPlatformHost,
+} from "../lib/automation/applicationFieldSignals.ts";
+import { resolveApplyUrl } from "../lib/automation/resolveApplyUrl.ts";
+import { classifySessionFailure } from "../lib/automation/session.ts";
+import { getSafeAutomationError } from "../lib/automation/failure.ts";
+
+describe("Automation failure diagnostics", () => {
+  it("keeps the real cause of a plain-object rejection", () => {
+    const safe = getSafeAutomationError({
+      message: "canceling statement due to statement timeout",
+      code: "57014",
+      details: "timeline insert aborted",
+    });
+
+    assert.match(safe.message, /statement timeout/);
+    assert.match(safe.message, /57014/);
+    assert.doesNotMatch(safe.message, /\[object Object\]/);
+  });
+
+  it("never lets a timeline write abort an application run", () => {
+    const source = readFileSync(
+      new URL("../lib/inngest/functions.ts", import.meta.url),
+      "utf8"
+    );
+
+    assert.match(
+      source,
+      /console\.warn\("\[inngest\] logApplicationEvent failed\.", getSafeAutomationError\(err\)\);\s*\n\s*\}/,
+      "logApplicationEvent must swallow audit-trail write failures"
+    );
+  });
+});
+
+describe("Grounded form filling", () => {
+  it("only invokes Stagehand observe when the DOM selector is missing or stale", () => {
+    const source = readFileSync(
+      new URL("../lib/automation/form-filler.ts", import.meta.url),
+      "utf8"
+    );
+
+    /*
+     * Observe is an LLM round-trip, so it stays gated: a selector captured by
+     * the scan is used directly, and observe only re-grounds the control when
+     * that selector is absent or no longer resolves to an element.
+     */
+    assert.match(source, /if \(!selector \|\| targetCount === 0\) \{/);
+  });
+});
+
+describe("Application form detection guards", () => {
+  const fieldSignal = (values) => ({
+    type: "text",
+    label: "",
+    name: "",
+    placeholder: "",
+    ariaLabel: "",
+    autocomplete: "",
+    ...values,
+  });
+
+  it("ignores job-board search and filter controls", () => {
+    assert.equal(isApplicationFieldSignal(fieldSignal({ ariaLabel: "search" })), false);
+    assert.equal(isApplicationFieldSignal(fieldSignal({ ariaLabel: "departments" })), false);
+    assert.equal(isApplicationFieldSignal(fieldSignal({ ariaLabel: "locations" })), false);
+  });
+
+  it("recognizes candidate application fields", () => {
+    assert.equal(isApplicationFieldSignal(fieldSignal({ label: "First Name" })), true);
+    assert.equal(isApplicationFieldSignal(fieldSignal({ autocomplete: "email" })), true);
+    assert.equal(isApplicationFieldSignal(fieldSignal({ label: "Upload Resume" })), true);
+  });
+
+  it("rejects unrelated career-site redirects for supported ATS platforms", () => {
+    assert.equal(isExpectedPlatformHost("greenhouse", "https://job-boards.greenhouse.io/jobs/1"), true);
+    assert.equal(isExpectedPlatformHost("greenhouse", "https://www.databricks.com/careers"), false);
+  });
+});
+
+describe("Canonical application URLs", () => {
+  it("resolves the Greenhouse board slug and Samsara job id", () => {
+    assert.equal(
+      resolveApplyUrl({
+        platform: "greenhouse",
+        jobUrl: "https://job-boards.greenhouse.io/samsara/jobs/8024110",
+      }),
+      "https://job-boards.greenhouse.io/samsara/jobs/8024110"
+    );
+  });
+
+  it("uses gh_jid only when a Greenhouse board slug is known", () => {
+    assert.equal(
+      resolveApplyUrl({
+        platform: "greenhouse",
+        jobUrl: "https://careers.example.com/role?gh_jid=12345",
+        sourceUrl: "https://boards.greenhouse.io/example/jobs/12345",
+      }),
+      "https://job-boards.greenhouse.io/example/jobs/12345"
+    );
+    assert.equal(
+      resolveApplyUrl({
+        platform: "greenhouse",
+        jobUrl: "https://careers.example.com/role?gh_jid=12345",
+      }),
+      "https://careers.example.com/role?gh_jid=12345"
+    );
+  });
+
+  it("builds the Lever and Workable apply routes", () => {
+    assert.equal(
+      resolveApplyUrl({
+        platform: "lever",
+        jobUrl: "https://jobs.lever.co/acme/abc123?source=site",
+      }),
+      "https://jobs.lever.co/acme/abc123/apply"
+    );
+    assert.equal(
+      resolveApplyUrl({
+        platform: "workable",
+        jobUrl: "https://apply.workable.com/acme/j/abc123/",
+      }),
+      "https://apply.workable.com/acme/j/abc123/apply/"
+    );
+  });
+});
 
 describe("Phase 6 Prompt B - State Machine Validation", () => {
   it("allows valid forward transitions", () => {
@@ -87,16 +214,37 @@ describe("Daily application allowance", () => {
 });
 
 describe("Phase 6 Prompt B - Blocker & Security Guardrails", () => {
-  it("detects CAPTCHAs and security challenges", () => {
+  it("detects CAPTCHAs from the challenge copy shown to a human", () => {
     const recaptchaHtml = "<div>Please complete the reCAPTCHA to proceed</div>";
-    const hcaptchaHtml = "<iframe src='https://hcaptcha.com/check'></iframe>";
-    const turnstileHtml = "<div class='cf-turnstile' data-sitekey='xyz'></div>";
     const verifyHuman = "<h3>Please verify you are human</h3>";
+    const securityCheck = "<p>Please complete the security check to continue</p>";
 
     assert.equal(detectBlocker(recaptchaHtml), "captcha");
-    assert.equal(detectBlocker(hcaptchaHtml), "captcha");
-    assert.equal(detectBlocker(turnstileHtml), "captcha");
     assert.equal(detectBlocker(verifyHuman), "captcha");
+    assert.equal(detectBlocker(securityCheck), "captcha");
+  });
+
+  it("does not flag CAPTCHA widget markup that ATS pages ship by default", () => {
+    // Markup captured from live Greenhouse / Lever / Workable postings. Matching
+    // these aborted every supported platform right after the page opened.
+    const greenhouseConfig =
+      '{"DROPBOX_CHOOSER_API_KEY":"mh9jyh4mfwjnfhj","GOOGLE_RECAPTCHA_INVISIBLE_KEY":"6LfmcbcpAAAAAChNTbhUShzUOAMj_wY9LQIvLFX0","GOOGLE_RECAPTCHA_ENDPOINT":"https://www.recaptcha.net/recaptcha/api.js"}';
+    const leverStylesheet =
+      "<style>.g-recaptcha div,.h-captcha-spacing{display:block;margin:0 auto}</style>";
+    const workableBootstrap =
+      '<script>window.careers={"features":{"prerender":true,"recaptcha":false}}</script>';
+    const turnstileWidget = "<div class='cf-turnstile' data-sitekey='xyz'></div>";
+    const hcaptchaFrame = "<iframe src='https://hcaptcha.com/check'></iframe>";
+    const invisibleBadge =
+      "<iframe src='https://www.recaptcha.net/recaptcha/api2/anchor?size=invisible'></iframe>";
+
+    assert.equal(detectBlocker(greenhouseConfig), null);
+    assert.equal(detectBlocker(leverStylesheet), null);
+    assert.equal(detectBlocker(workableBootstrap), null);
+    // Rendered widgets/frames are confirmed against the live DOM instead.
+    assert.equal(detectBlocker(turnstileWidget), null);
+    assert.equal(detectBlocker(hcaptchaFrame), null);
+    assert.equal(detectBlocker(invisibleBadge), null);
   });
 
   it("detects closed or expired positions", () => {
@@ -199,6 +347,22 @@ describe("Phase 6 Prompt B - Semantic Categorization & Profile Mapping", () => {
     const result = mapProfileToFields(fields, dummyProfile, []);
     assert.equal(result.filledCount, 6);
     assert.equal(result.missingCount, 0);
+  });
+
+  it("maps a profile country only when it matches a grounded select option", () => {
+    const countryField = {
+      key: "country",
+      label: "Country",
+      type: "select",
+      required: true,
+      category: "location",
+      options: ["United Kingdom", "Pakistan", "Australia"],
+    };
+    const profile = { ...dummyProfile, location: "Pakistan" };
+    const result = mapProfileToFields([countryField], profile, []);
+
+    assert.equal(result.mappings[0].value, "Pakistan");
+    assert.equal(result.mappings[0].status, "filled");
   });
 
   it("NEVER auto-fills work authorization or visa sponsorship unless explicitly saved", () => {
@@ -307,6 +471,11 @@ describe("Phase 6 Prompt B - Platform Schemas & Domain Extraction", () => {
     assert.equal(inferSemanticCategory("GitHub Link", "url"), "github");
     assert.equal(inferSemanticCategory("Upload your Resume", "file"), "resume");
     assert.equal(inferSemanticCategory("Do you require visa sponsorship?", "select"), "sponsorship");
+    assert.equal(inferSemanticCategory("Country*", "select"), "location");
+    assert.equal(inferSemanticCategory("Country of residence", "select"), "location");
+    // Legal variants keep their own category so they are never auto-filled.
+    assert.equal(inferSemanticCategory("Country of citizenship", "select"), "work_auth");
+    assert.equal(inferSemanticCategory("Country of birth", "select"), "custom_question");
   });
 });
 
@@ -480,5 +649,60 @@ describe("Phase 6 Prompt B - Platform Dry-Run Table Simulation", () => {
     });
     assert.equal(parsedInvalid.success, false);
     assert.equal(parsedWithDetails.success, false);
+  });
+});
+
+describe("Phase 6 Prompt B - Browser session failure classification", () => {
+  it("sees through Stagehand's wrapper error and treats a connection failure as transient", () => {
+    // Stagehand wraps a failed extension upload in a generic Error and keeps
+    // the network error in `cause`; a single such failure used to end the run.
+    const connectionError = Object.assign(new Error("Connection error."), {
+      name: "APIConnectionError",
+    });
+    const wrapped = new Error(
+      "Failed to upload the Stagehand extension to Browserbase after 1 attempt(s).",
+      { cause: connectionError }
+    );
+    assert.equal(classifySessionFailure(wrapped).kind, "transient");
+  });
+
+  it("classifies status codes from the wrapped error", () => {
+    assert.equal(classifySessionFailure({ status: 401 }).kind, "auth");
+    assert.equal(classifySessionFailure({ status: 429 }).kind, "rate_limit");
+    assert.equal(classifySessionFailure({ status: 402 }).kind, "quota");
+    assert.equal(classifySessionFailure({ status: 403 }).kind, "plan");
+    assert.equal(classifySessionFailure({ status: 503 }).kind, "transient");
+  });
+
+  it("reads the Browserbase SDK shapes (`statusCode` and a plain-object cause)", () => {
+    // The Browserbase SDK reports `statusCode`, not `status`.
+    const apiError = Object.assign(new Error("Request failed"), { statusCode: 402 });
+    assert.equal(classifySessionFailure(apiError).kind, "quota");
+
+    // A `cause` is often a plain response body, not an Error.
+    const wrapped = new Error("Request failed", {
+      cause: { error: "Payment Required" },
+    });
+    assert.equal(classifySessionFailure(wrapped).kind, "quota");
+  });
+
+  it("leaves Stagehand's opaque session error unresolved so the API probe runs", () => {
+    // Stagehand discards the real failure and rethrows this bare error with no
+    // status and no cause, so it must never be mistaken for a classified cause.
+    const masked = Object.assign(
+      new Error("Failed to create a Browserbase session"),
+      { name: "BrowserbaseSessionError" }
+    );
+    assert.equal(classifySessionFailure(masked).kind, "unknown");
+  });
+
+  it("asks the Browserbase API for the real cause when Stagehand masks it", () => {
+    const source = readFileSync(
+      new URL("../lib/automation/browser.ts", import.meta.url),
+      "utf8"
+    );
+
+    assert.match(source, /failure\.kind !== "unknown" \|\| !resolveFailure/);
+    assert.match(source, /sessions\.create\(\{ projectId \}\)/);
   });
 });

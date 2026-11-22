@@ -21,6 +21,11 @@ import type { Page, Stagehand, StagehandBrowser } from "@browserbasehq/stagehand
 
 import type { DetectedPlatform } from "../automation-types";
 import {
+  isApplicationFieldSignal,
+  isExpectedPlatformHost,
+} from "./applicationFieldSignals";
+import { timeAutomationCall } from "./diagnostics";
+import {
   dismissCookieBanner,
   type CookieBannerOutcome,
 } from "./dismissCookieBanner";
@@ -82,10 +87,10 @@ function remaining(deadline: number): number {
 
 // ─── Page inspection ─────────────────────────────────────────────────────────
 
-/** Count visible, user-fillable controls on the current main document. */
+/** Count visible candidate fields, excluding job-board search/filter controls. */
 async function countRealFields(page: Page): Promise<number> {
   try {
-    return await page.evaluate(() =>
+    const fields = await page.evaluate(() =>
       Array.from(
         document.querySelectorAll("input, textarea, select")
       ).filter((control) => {
@@ -102,8 +107,20 @@ async function countRealFields(page: Page): Promise<number> {
           rect.width > 0 &&
           rect.height > 0
         );
-      }).length
+      }).map((control) => ({
+        type: control instanceof HTMLInputElement
+          ? control.type
+          : control.tagName.toLowerCase(),
+        label: Array.from(
+          (control as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).labels ?? []
+        ).map((label) => label.textContent ?? "").join(" "),
+        name: control.getAttribute("name") ?? "",
+        placeholder: control.getAttribute("placeholder") ?? "",
+        ariaLabel: control.getAttribute("aria-label") ?? "",
+        autocomplete: control.getAttribute("autocomplete") ?? "",
+      }))
     );
+    return fields.filter(isApplicationFieldSignal).length;
   } catch {
     return 0;
   }
@@ -316,7 +333,9 @@ async function clickApplyWithStagehand(
   timeoutMs: number
 ): Promise<boolean> {
   try {
-    await stagehand.act(APPLY_INSTRUCTION, { page, timeout: timeoutMs });
+    await timeAutomationCall("ensure.apply.act", () =>
+      stagehand.act(APPLY_INSTRUCTION, { page, timeout: timeoutMs })
+    );
     return true;
   } catch {
     return false;
@@ -348,7 +367,7 @@ async function scrollThroughPage(page: Page, deadline: number): Promise<boolean>
     try {
       atBottom = await page.evaluate(() => {
         const before = window.scrollY;
-        window.scrollBy(0, Math.round(window.innerHeight * 0.9));
+        window.scrollBy(0, Math.min(600, Math.max(300, Math.round(window.innerHeight * 0.9))));
         return window.scrollY === before;
       });
     } catch {
@@ -383,10 +402,12 @@ async function advanceMultiStepForm(
     }
     if (!clicked) {
       try {
-        await stagehand.act(NEXT_INSTRUCTION, {
-          page,
-          timeout: Math.min(8_000, remaining(deadline)),
-        });
+        await timeAutomationCall("ensure.next.act", () =>
+          stagehand.act(NEXT_INSTRUCTION, {
+            page,
+            timeout: Math.min(8_000, remaining(deadline)),
+          })
+        );
         clicked = true;
       } catch {
         clicked = false;
@@ -440,10 +461,12 @@ async function findFramePage(
     let framePage: Page | null = null;
     try {
       framePage = await browser.context.newPage();
-      await framePage.goto(target.toString(), {
-        waitUntil: "domcontentloaded",
-        timeout: 15_000,
-      });
+      await timeAutomationCall("ensure.iframe.goto", () =>
+        framePage!.goto(target.toString(), {
+          waitUntil: "domcontentloaded",
+          timeout: 15_000,
+        })
+      );
       await handleCookieBanner(framePage, stagehand, onCookieBanner);
       if ((await countRealFields(framePage)) > 0) {
         await browser.context.setActivePage(framePage);
@@ -499,6 +522,12 @@ export async function ensureApplicationForm(
       return { page: current, attempts: attempt, fieldCount };
     }
 
+    const currentUrl = await current.url().catch(() => "");
+    if (fieldCount === 0 && !isExpectedPlatformHost(platform, currentUrl)) {
+      await report("ensure-form-missing", "The job page redirected away from its application form.");
+      throw new AutomationFormNotFoundError();
+    }
+
     if (remaining(deadline) <= 0) break;
 
     // Deterministic navigation first (Lever /apply, Workable /apply).
@@ -512,10 +541,12 @@ export async function ensureApplicationForm(
       }
       if (currentUrl !== directUrl) {
         try {
-          await current.goto(directUrl, {
-            waitUntil: "domcontentloaded",
-            timeout: Math.min(15_000, remaining(deadline)) || 1,
-          });
+          await timeAutomationCall("ensure.direct.goto", () =>
+            current.goto(directUrl, {
+              waitUntil: "domcontentloaded",
+              timeout: Math.min(15_000, remaining(deadline)) || 1,
+            })
+          );
           await handleCookieBanner(current, stagehand, onCookieBanner);
           fieldCount = await countRealFields(current);
           if (fieldCount >= MIN_REAL_FIELDS) {
@@ -596,9 +627,8 @@ export async function ensureApplicationForm(
     }
   }
 
-  // Weak acceptance: a 1–2 field form is still a form.
   const finalFieldCount = await countRealFields(current);
-  if (finalFieldCount > 0) {
+  if (finalFieldCount >= MIN_REAL_FIELDS) {
     await report("ensure-form-detected", "Application form detected.");
     return { page: current, attempts: maxAttempts, fieldCount: finalFieldCount };
   }

@@ -33,7 +33,8 @@ import { validateAnswerForField } from "../applications/mapProfileToFields";
 import { isDryRun } from "./field-semantics";
 export { isDryRun };
 import { dismissCookieBanner } from "./dismissCookieBanner";
-import { timeAutomationCall } from "./diagnostics";
+import { applyNativeChoice, openAndChooseComboboxOption } from "./choice-controls";
+import { AutomationTimeoutError, timeAutomationCall } from "./diagnostics";
 
 export const STAGEHAND_FORM_FILLER_SYSTEM_PROMPT =
   "You are filling a job application on behalf of the candidate. " +
@@ -205,7 +206,22 @@ export async function fillSingleField(
   const label = field.label || field.key;
   let attempts = 0;
   let chosenStrategy = "observed_control";
-  const validatedValue = validateAnswerForField(resolvedValue, field);
+  const isChoiceField =
+    field.type === "select" || field.type === "radio" || field.type === "checkbox";
+
+  let validatedValue = validateAnswerForField(resolvedValue, field);
+  if (!validatedValue && isChoiceField && field.options?.length) {
+    /*
+     * The mapped answer did not resolve to a visible option. Never leave a
+     * required choice blank and never type free text into it: fall back to a
+     * real, available option — "prefer not to say" for sensitive questions,
+     * otherwise the only option on offer.
+     */
+    validatedValue =
+      (isSensitiveField(label, field.category)
+        ? findDeclineOption(field.options)
+        : null) ?? (field.options.length === 1 ? field.options[0] : null);
+  }
   if (!validatedValue) {
     return {
       success: false,
@@ -213,6 +229,27 @@ export async function fillSingleField(
       attempts,
       error: "The answer does not match this field's type or allowed options.",
     };
+  }
+
+  if (isChoiceField) {
+    /*
+     * Drive choice controls through the DOM and confirm with a read-back.
+     * Going through `stagehand.act()` with a text instruction is what produces
+     * "Failed to perform act: No action found" when the option only exists
+     * after the dropdown opens, or when labels differ from the scan.
+     */
+    const native = await applyNativeChoice(page, field, validatedValue);
+    if (native.ok) {
+      await humanPause(page);
+      return { success: true, strategy: native.strategy, attempts: 1 };
+    }
+    if (native.kind === "unsupported" && field.selector) {
+      const custom = await openAndChooseComboboxOption(page, field, validatedValue);
+      if (custom.ok) {
+        await humanPause(page);
+        return { success: true, strategy: custom.strategy, attempts: 1 };
+      }
+    }
   }
 
   const instruction =
@@ -225,19 +262,29 @@ export async function fillSingleField(
     try {
       await humanPause(page);
       let selector = field.selector;
-      if (!selector || attempts > 1) {
+      let target = selector ? page.locator(selector).first() : null;
+      let targetCount = target ? await target.count() : 0;
+
+      /*
+       * Fresh observation before acting. A selector captured during the scan
+       * can go stale when the site re-renders, and acting on a dead selector is
+       * what surfaces as "Failed to perform act: No action found". Re-ground the
+       * control whenever it is missing or no longer resolves.
+       */
+      if (!selector || targetCount === 0) {
         const observed = await timeAutomationCall("fill-field.observe", () =>
           stagehand.observe(
             `Locate the ${field.type} control for the question "${label}".`
           )
         );
-        selector =
-          observed.data.find((item) => typeof item.selector === "string")?.selector ??
-          selector;
+        const freshSelector =
+          observed.data.find((item) => typeof item.selector === "string")?.selector ?? null;
+        if (freshSelector && freshSelector !== selector) {
+          selector = freshSelector;
+          target = page.locator(selector).first();
+          targetCount = await target.count();
+        }
       }
-
-      const target = selector ? page.locator(selector).first() : null;
-      const targetCount = target ? await target.count() : 0;
 
       if (field.type === "checkbox") {
         let selectedOptions: string[];
@@ -278,21 +325,82 @@ export async function fillSingleField(
       } else if (target && targetCount > 0 && field.type !== "radio") {
         await target.scrollTo(0.5);
         if (field.type === "select") {
-          const optionValue = await page.evaluate<
-            string | null,
-            { controlSelector: string; labelText: string }
-          >(({ controlSelector, labelText }) => {
+          const controlKind = await page.evaluate<
+            { nativeSelect: boolean; combobox: boolean },
+            string
+          >((controlSelector) => {
             const select = document.querySelector(controlSelector);
-            if (!(select instanceof HTMLSelectElement)) return null;
-            const normalize = (value: string) =>
-              value.toLowerCase().replace(/\s+/g, " ").trim();
-            return Array.from(select.options).find(
-              (option) => normalize(option.textContent ?? "") === normalize(labelText)
-            )?.value ?? null;
-          }, { controlSelector: selector ?? "", labelText: validatedValue });
+            return {
+              nativeSelect: select instanceof HTMLSelectElement,
+              combobox: select?.getAttribute("role") === "combobox",
+            };
+          }, selector ?? "");
+          const optionValue = controlKind.nativeSelect
+            ? await page.evaluate<string | null, { controlSelector: string; labelText: string }>(
+                ({ controlSelector, labelText }) => {
+                  const select = document.querySelector(controlSelector);
+                  if (!(select instanceof HTMLSelectElement)) return null;
+                  const normalize = (value: string) =>
+                    value.toLowerCase().replace(/\s+/g, " ").trim();
+                  return Array.from(select.options).find(
+                    (option) => normalize(option.textContent ?? "") === normalize(labelText)
+                  )?.value ?? null;
+                },
+                { controlSelector: selector ?? "", labelText: validatedValue }
+              )
+            : null;
           if (optionValue !== null) {
             await target.selectOption([optionValue]);
             chosenStrategy = "native_select";
+          } else if (
+            controlKind.combobox &&
+            field.options?.some((option) =>
+              option.toLowerCase().replace(/\s+/g, " ").trim() ===
+              validatedValue.toLowerCase().replace(/\s+/g, " ").trim()
+            )
+          ) {
+            await target.click();
+            let optionFound = await page.evaluate<boolean, { selector: string; labelText: string }>(
+              ({ selector: controlSelector, labelText }) => {
+                const normalize = (value: string) =>
+                  value.toLowerCase().replace(/\s+/g, " ").trim();
+                return Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
+                  .some((option) =>
+                    normalize(option.innerText || option.textContent || "") === normalize(labelText)
+                  );
+              },
+              { selector: selector ?? "", labelText: validatedValue }
+            );
+            if (!optionFound) {
+              await target.fill(validatedValue);
+              await page.waitForTimeout(120);
+            }
+            optionFound = await page.evaluate<boolean, string>((labelText) => {
+              const normalize = (value: string) =>
+                value.toLowerCase().replace(/\s+/g, " ").trim();
+              const option = Array.from(
+                document.querySelectorAll<HTMLElement>('[role="option"]')
+              ).find((item) =>
+                normalize(item.innerText || item.textContent || "") === normalize(labelText)
+              );
+              option?.click();
+              return Boolean(option);
+            }, validatedValue);
+            if (!optionFound) {
+              await target.fill("");
+              await page.evaluate<void, string>((controlSelector) => {
+                const control = document.querySelector<HTMLElement>(controlSelector);
+                control?.dispatchEvent(new KeyboardEvent("keydown", {
+                  key: "Escape",
+                  bubbles: true,
+                }));
+                control?.blur();
+              }, selector ?? "");
+              continue;
+            }
+            chosenStrategy = "grounded_combobox_option";
+          } else if (controlKind.combobox) {
+            continue;
           } else {
             const actResult = await timeAutomationCall("fill-select.act", () =>
               stagehand.act(instruction)
@@ -351,8 +459,21 @@ export async function fillSingleField(
 
           if (fieldType === "select") {
             const select = controls[0];
-            return select instanceof HTMLSelectElement &&
-              valueMatches(select.selectedOptions[0]?.textContent ?? "");
+            if (select instanceof HTMLSelectElement) {
+              return valueMatches(select.selectedOptions[0]?.textContent ?? "");
+            }
+            if (select.getAttribute("role") === "combobox") {
+              const container = select.closest('[class*="control"]');
+              const selectedText = container?.querySelector(
+                '[class*="single-value"], [class*="singleValue"]'
+              )?.textContent;
+              return valueMatches(
+                selectedText ??
+                select.getAttribute("aria-valuetext") ??
+                (select as HTMLInputElement).value
+              );
+            }
+            return false;
           }
           if (fieldType === "radio") {
             return controls.some((el) =>
@@ -416,6 +537,7 @@ export async function fillSingleField(
         return { success: true, strategy: chosenStrategy, attempts };
       }
     } catch (err: unknown) {
+      if (err instanceof AutomationTimeoutError) throw err;
       if (attempts >= 3) {
         return {
           success: false,
@@ -486,6 +608,7 @@ export async function uploadResume(
       ...(!attached ? { error: "The résumé was not attached." } : {}),
     };
   } catch (error) {
+    if (error instanceof AutomationTimeoutError) throw error;
     return {
       success: false,
       strategy: "file_input_buffer",
