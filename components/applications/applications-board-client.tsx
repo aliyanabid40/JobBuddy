@@ -285,9 +285,18 @@ export function ApplicationsBoardClient({
     );
   }, [applications]);
 
+  // Wall-clock tick for time-windowed filters. Held in state (never read
+  // during render) so the component and its memos stay pure.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const tick = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(tick);
+  }, []);
+
   // Jobs where a recent CAPTCHA failure pauses auto-retry (per user + job).
   const captchaCooldownJobIds = useMemo(() => {
-    const cutoff = Date.now() - 30 * 60 * 1000;
+    const cutoff = nowMs - 30 * 60 * 1000;
     const ids = new Set<string>();
     for (const application of applications) {
       if (
@@ -298,7 +307,7 @@ export function ApplicationsBoardClient({
       }
     }
     return ids;
-  }, [applications]);
+  }, [applications, nowMs]);
 
   // ── Counts for 5 Summary Cards ─────────────────────────────────────────────
   const counts = useMemo(() => {
