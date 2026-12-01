@@ -63,6 +63,10 @@ export interface FormFillResult {
   submitted: boolean;
   dryRun: boolean;
   confirmationText?: string;
+  /** Final URL after submit, for proof of the confirmation page. */
+  confirmationUrl?: string;
+  /** Reference/confirmation number scraped from the confirmation page, when present. */
+  referenceNumber?: string;
   logs: FillLogEntry[];
   unresolvedFields: DetectedField[];
   error?: string;
@@ -832,6 +836,28 @@ export async function verifyFormBeforeSubmit(
   }
 }
 
+/**
+ * Thrown by the hard DRY_RUN guard at the final Submit click. A dry-run must
+ * never click Submit even if the `dryRun` argument and the `AI_APPLY_DRY_RUN`
+ * env disagree.
+ */
+export class DryRunSubmitBlockedError extends Error {
+  constructor(
+    message = "Refusing to click Submit: AI_APPLY_DRY_RUN=true (dry-run guard)."
+  ) {
+    super(message);
+    this.name = "DryRunSubmitBlockedError";
+  }
+}
+
+/**
+ * Hard guard executed immediately before the final Submit click. Throws when
+ * dry-run is on, so the click itself — not an earlier flag check — is the gate.
+ */
+export function assertSubmitClickAllowed(): void {
+  if (isDryRun()) throw new DryRunSubmitBlockedError();
+}
+
 export async function fillAndSubmitForm(input: {
   stagehand: Stagehand;
   page: Page;
@@ -1000,6 +1026,10 @@ export async function fillAndSubmitForm(input: {
     };
   }
 
+  // Hard DRY_RUN gate: throw at the click itself so a dry-run can never submit,
+  // even if the `dryRun` argument and AI_APPLY_DRY_RUN disagree.
+  assertSubmitClickAllowed();
+
   await humanPause(page);
   const startUrl = await page.url();
   const submitResult = await timeAutomationCall("submit.act", () =>
@@ -1028,6 +1058,12 @@ export async function fillAndSubmitForm(input: {
     ...(confirmation.confirmationText
       ? { confirmationText: confirmation.confirmationText }
       : {}),
+    ...(confirmation.confirmationUrl
+      ? { confirmationUrl: confirmation.confirmationUrl }
+      : {}),
+    ...(confirmation.referenceNumber
+      ? { referenceNumber: confirmation.referenceNumber }
+      : {}),
     logs,
     unresolvedFields: [],
     ...(!confirmation.isSuccess
@@ -1039,10 +1075,28 @@ export async function fillAndSubmitForm(input: {
 /**
  * Check if the application was successfully submitted after clicking Submit.
  */
+export interface SubmissionConfirmation {
+  isSuccess: boolean;
+  confirmationText?: string;
+  /** Final URL observed after submit (the confirmation/thank-you page when present). */
+  confirmationUrl?: string;
+  /** Reference/confirmation number scraped from the page, when the site provides one. */
+  referenceNumber?: string;
+}
+
+/** Pull a confirmation/reference number out of confirmation page text, if present. */
+function extractReferenceNumber(pageText: string): string | undefined {
+  const m =
+    pageText.match(
+      /(?:confirmation|reference|application|tracking|candidate)\s*(?:number|no\.?|id|code|#)?\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{4,})/i
+    ) ?? null;
+  return m ? m[1].trim() : undefined;
+}
+
 export async function detectSubmissionSuccess(
   page: Page,
   startUrl: string
-): Promise<{ isSuccess: boolean; confirmationText?: string }> {
+): Promise<SubmissionConfirmation> {
   await page.waitForTimeout(3000);
   const currentUrl = await page.url();
 
@@ -1051,7 +1105,15 @@ export async function detectSubmissionSuccess(
     currentUrl !== startUrl &&
     /thank[_-]?you|confirmation|success|applied/i.test(currentUrl)
   ) {
-    return { isSuccess: true, confirmationText: "Application submitted successfully." };
+    const pageText = await page.evaluate<string>(() => document.body.innerText || "");
+    return {
+      isSuccess: true,
+      confirmationText: "Application submitted successfully.",
+      confirmationUrl: currentUrl,
+      ...(extractReferenceNumber(pageText)
+        ? { referenceNumber: extractReferenceNumber(pageText) }
+        : {}),
+    };
   }
 
   // Check page text for confirmation messages
@@ -1066,7 +1128,14 @@ export async function detectSubmissionSuccess(
 
   for (const regex of successMatches) {
     if (regex.test(pageText)) {
-      return { isSuccess: true, confirmationText: "Application confirmation verified on page." };
+      return {
+        isSuccess: true,
+        confirmationText: "Application confirmation verified on page.",
+        confirmationUrl: currentUrl,
+        ...(extractReferenceNumber(pageText)
+          ? { referenceNumber: extractReferenceNumber(pageText) }
+          : {}),
+      };
     }
   }
 

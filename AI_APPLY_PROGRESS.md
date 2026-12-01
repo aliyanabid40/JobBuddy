@@ -40,11 +40,11 @@ Real proof: Inngest dev `:8288` + Browserbase + `AI_APPLY_DRY_RUN=true`.
 | Part | Status | Evidence |
 |---|---|---|
 | A Audit | done | Design decision + bug ledger below. LangGraph NOT wired in; flow patched. |
-| B Core fixes (7, 8, 10) | in progress | Bug 7 code+tests present; Bug 8 no deadline events in healthy run; Bug 10 refs match. |
-| C Page + form | not started | Needs real DRY_RUN on Lever + Greenhouse (Workable already reaches dry_run). |
-| D Human pauses | not started | Needs real run showing captcha/login pause+resume. |
-| E Submit + confirm | not started | Needs DRY_RUN guard throw test + confirmation capture. |
-| F Final | not started | Manual real-submit checklist at end. |
+| B Core fixes (7, 8, 10) | done | Bug 7 code+tests present; Bug 8 no `deadline-*` events in healthy run; Bug 10 refs match. |
+| C Page + form | partial | Workable run `a219b9ac` → `dry_run` (8/11 fields incl. resume). Lever+Greenhouse BLOCKED on a real cloud CAPTCHA/bot-check (datacenter IP). |
+| D Human pauses | partial | captcha pause WORKS in detect stage at Lever + Greenhouse (run `d1c4a2f8`: `page-classified=captcha`, `captcha_required`). Submit-stage pause + resume re-emit verified (`a1bb333d` attempt 2). Deviation: session does NOT survive the pause (documented below). |
+| E Submit + confirm | done | Hard `assertSubmitClickAllowed()` guard now called at the real Submit click (`fillAndSubmitForm` L1027, `safeSubmitAndConfirm` L280). Behavioural tests `tests/part12_dry_run_guard.test.mjs` (5/5): guard throws at click, Submit never clicked; confirmation capture now returns URL + reference number. |
+| F Final | not started | Manual real-submit checklist below. |
 
 ## PART A — DESIGN DECISION: PATCH, DO NOT WIRE LANGGRAPH
 
@@ -71,9 +71,17 @@ Deadlines in code (source of truth): `DETECT_RUN_DEADLINE_MS = SUBMIT_RUN_DEADLI
 | 6 | classifier before click | fixed | run `a219b9ac` emitted `page-classified=apply_form` before fill. |
 | 7 | `db_error` vs `application_not_found` | fixed | `lib/inngest/submitContext.ts` + behavioural test `tests/part1_submit_context.test.mjs`. |
 | 8 | deadline timers after completion | fixed | `executeWithRunDeadline` clears timer in `finally` (`runGuards.ts` L117–119); run `a219b9ac` had NO `deadline-*` events. |
-| 9 | captcha/login pause at ANY stage | verify in Part D | code paths exist; needs a real captcha/login run. |
+| 9 | captcha/login pause at ANY stage | partial | detect-stage pause proven on Lever + Greenhouse (run `d1c4a2f8`). Submit-stage code exists; same-session resume deviation open (see Part D). |
 | 10 | Inngest memory mode / project match | fixed | env `NEXT_PUBLIC_SUPABASE_URL` ref == MCP ref == `adizcgpjzmxjfcqpzmnj`; app `/api/inngest` HTTP 200; Inngest `:8288/health` 200. |
 | 11 | sweeper cron | intentionally off | `sweepOrphanedSessions` still commented out of `functions` array. |
+
+## PART E — SUBMIT + CONFIRM (done)
+- Hard guard `assertSubmitClickAllowed()` (`lib/automation/form-filler.ts` L853) throws `DryRunSubmitBlockedError` when `AI_APPLY_DRY_RUN=true`; called at the real click site (L1027) and in `safeSubmitAndConfirm` (L280, test-only path). Proven: `tests/part12_dry_run_guard.test.mjs` 12a–12c.
+- Pre-submit re-verification already runs (`verifyFormBeforeSubmit` before the dry-run return; `preSubmitVerifyRequiredFields` in `safeSubmitAndConfirm`).
+- Confirmation capture enhanced: `detectSubmissionSuccess` now returns `confirmationUrl` + `referenceNumber` (scraped) alongside `confirmationText`; threaded through `FormFillResult` and logged in the `application_submitted` event with `sessionReplayUrl` as visual proof. No proof → `isSuccess:false` → caller throws → status NEVER `submitted` (tests 12d/12e + part7/part8).
+
+## PART D — SESSION-PAUSE DEVIATION (open)
+Intended: keep the Browserbase session RUNNING across a captcha pause (`closeStagehandOnly`). Observed: with `keepAlive=false` the session auto-ends before the human resumes (session `7103c4af` ENDED at 13:18:26, resume at 13:19:15) → resume creates a NEW session which risks `cdp_connect_failed` and re-classifies the captcha. Pause/resume STILL completes (attempt 2 pauses again), but the same-session intent does not hold. Fix option: enable Browserbase `keepAlive` for captcha-paused runs, then release before the 24h wait.
 
 ## OPEN ISSUES
 - Bug 9 (captcha/login pause+resume at any stage) not yet proven by a real run — Part D.
