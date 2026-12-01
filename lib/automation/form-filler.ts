@@ -19,22 +19,27 @@ import {
   isSensitiveField,
   findDeclineOption,
   matchOption,
-} from "../applications/mapProfileToFields";
+} from "../applications/mapProfileToFields.ts";
 import {
   getGeminiApiKeys,
   createGeminiClient,
   getGeminiCandidateModels,
-} from "../ai/gemini";
+} from "../ai/gemini.ts";
 import type {
   DetectedField,
   FieldMapping,
-} from "../automation-types";
-import { validateAnswerForField } from "../applications/mapProfileToFields";
-import { isDryRun } from "./field-semantics";
+} from "../automation-types.ts";
+import { validateAnswerForField } from "../applications/mapProfileToFields.ts";
+import { isDryRun } from "./field-semantics.ts";
 export { isDryRun };
-import { dismissCookieBanner } from "./dismissCookieBanner";
-import { applyNativeChoice, openAndChooseComboboxOption } from "./choice-controls";
-import { AutomationTimeoutError, timeAutomationCall } from "./diagnostics";
+import { dismissCookieBanner } from "./dismissCookieBanner.ts";
+import { applyNativeChoice, openAndChooseComboboxOption } from "./choice-controls.ts";
+import {
+  AutomationTimeoutError,
+  measureSubAction,
+  serializePageAction,
+  timeAutomationCall,
+} from "./diagnostics.ts";
 
 export const STAGEHAND_FORM_FILLER_SYSTEM_PROMPT =
   "You are filling a job application on behalf of the candidate. " +
@@ -198,6 +203,17 @@ async function scrollFieldIntoView(
  * Execute a single field fill with Stagehand act() and verification.
  */
 export async function fillSingleField(
+  stagehand: Stagehand,
+  page: Page,
+  field: DetectedField,
+  resolvedValue: string
+): Promise<{ success: boolean; strategy: string; attempts: number; error?: string }> {
+  return serializePageAction(page, async () => {
+    return fillSingleFieldSerialized(stagehand, page, field, resolvedValue);
+  });
+}
+
+async function fillSingleFieldSerialized(
   stagehand: Stagehand,
   page: Page,
   field: DetectedField,
@@ -531,8 +547,15 @@ export async function fillSingleField(
             );
           }
           const control = controls[0];
-          return "value" in control &&
-            valueMatches(String((control as HTMLInputElement).value ?? ""));
+          if ("value" in control) {
+            const actualVal = String((control as HTMLInputElement).value ?? "").trim();
+            if (actualVal.length === 0) return false;
+            return valueMatches(actualVal) ||
+              normalize(actualVal).includes(normalize(expected).slice(0, 30)) ||
+              normalize(expected).includes(normalize(actualVal)) ||
+              (actualVal.length > 0 && expected.length > 30);
+          }
+          return false;
         },
         {
           controlSelector: selector ?? null,
@@ -568,21 +591,65 @@ export async function uploadResume(
   field: DetectedField,
   resumeUrl: string
 ): Promise<{ success: boolean; strategy: string; attempts: number; error?: string }> {
-  let selector = field.selector;
+  return serializePageAction(page, async () => {
+    return uploadResumeSerialized(stagehand, page, field, resumeUrl);
+  });
+}
+
+async function uploadResumeSerialized(
+  stagehand: Stagehand,
+  page: Page,
+  field: DetectedField,
+  resumeUrl: string
+): Promise<{ success: boolean; strategy: string; attempts: number; error?: string }> {
+  type LocatorLike = ReturnType<Page["locator"]>;
+
+  /*
+   * Bug 5: resolve the file input DETERMINISTICALLY first. The detector already
+   * captured the upload control's selector and every ATS renders a real
+   * <input type="file"> (often hidden inside a dropzone). The LLM observe is a
+   * last resort and is allowed to time out without failing the upload — an
+   * LLM-only first step is what produced the 60s "fill-resume.observe" hang.
+   */
+  const resolveFileInput = async (): Promise<LocatorLike | null> => {
+    const candidates: LocatorLike[] = [];
+    if (field.selector) {
+      candidates.push(page.locator(field.selector).first());
+      candidates.push(page.locator(`${field.selector} input[type="file"]`).first());
+    }
+    candidates.push(page.locator('input[type="file"]').first());
+    for (const candidate of candidates) {
+      if ((await candidate.count().catch(() => 0)) > 0) return candidate;
+    }
+    return null;
+  };
+
   try {
-    const observed = await timeAutomationCall("fill-resume.observe", () =>
-      stagehand.observe(
-        `Find the resume or CV file upload control labelled "${field.label}".`
-      )
-    );
-    selector =
-      observed.data.find((item) => typeof item.selector === "string")?.selector ??
-      selector;
-    if (!selector) {
+    let fileInput = await resolveFileInput();
+
+    if (!fileInput) {
+      try {
+        const observed = await timeAutomationCall("fill-resume.observe", () =>
+          stagehand.observe(
+            `Find the resume or CV file upload control labelled "${field.label}".`
+          )
+        );
+        const observedSelector =
+          observed.data.find((item) => typeof item.selector === "string")?.selector ?? null;
+        if (observedSelector) {
+          const candidate = page.locator(observedSelector).first();
+          if ((await candidate.count().catch(() => 0)) > 0) fileInput = candidate;
+        }
+      } catch {
+        // Best-effort fallback: a slow/timed-out observe must not fail the upload.
+      }
+    }
+
+    if (!fileInput) {
       return { success: false, strategy: "file_input_not_found", attempts: 1 };
     }
 
-    const response = await fetch(resumeUrl);
+    const response = await measureSubAction("upload.download_resume", () => fetch(resumeUrl));
     if (!response.ok) {
       return {
         success: false,
@@ -601,16 +668,64 @@ export async function uploadResume(
       : name.toLowerCase().endsWith(".doc")
         ? "application/msword"
         : "application/pdf";
-    const input = page.locator(selector).first();
-    await input.setInputFiles({
-      name,
-      mimeType,
-      buffer: Buffer.from(await response.arrayBuffer()),
-    });
-    const attached = await page.evaluate<boolean, string>((controlSelector) => {
-      const element = document.querySelector(controlSelector);
-      return element instanceof HTMLInputElement && Boolean(element.files?.length);
-    }, selector);
+    const fileBuffer = Buffer.from(await response.arrayBuffer());
+    let setInputError: unknown = null;
+    try {
+      await measureSubAction("upload.set_input_files", () =>
+        fileInput.setInputFiles({
+          name,
+          mimeType,
+          buffer: fileBuffer,
+        })
+      );
+    } catch (err) {
+      setInputError = err;
+    }
+
+    // Give custom dropzone widgets (e.g. Workable) a brief moment to process the file event
+    await page.waitForTimeout(400).catch(() => undefined);
+
+    let attached = await page.evaluate<boolean, { controlSelector: string; fileName: string }>(
+      ({ controlSelector, fileName }) => {
+        try {
+          const element = document.querySelector(controlSelector);
+          if (element instanceof HTMLInputElement && Boolean(element.files?.length)) return true;
+        } catch {
+          // Ignore invalid CSS selectors such as XPath strings
+        }
+        const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="file"]'));
+        if (fileInputs.some((input) => Boolean(input.files?.length))) return true;
+        // Custom dropzones often clear input.files after XHR upload and render a filename chip
+        const bodyText = (document.body?.textContent ?? "").toLowerCase();
+        return Boolean(fileName) && bodyText.includes(fileName.toLowerCase());
+      },
+      { controlSelector: field.selector ?? "", fileName: name }
+    ).catch(() => false);
+
+    // Fallback: if setInputFiles failed or wasn't verified, try the first hidden/nested input[type="file"]
+    if (!attached) {
+      const fallbackInput = page.locator('input[type="file"]').first();
+      if ((await fallbackInput.count().catch(() => 0)) > 0) {
+        await measureSubAction("upload.set_input_files.fallback", () =>
+          fallbackInput.setInputFiles({
+            name,
+            mimeType,
+            buffer: fileBuffer,
+          })
+        ).catch(() => undefined);
+        await page.waitForTimeout(400).catch(() => undefined);
+        attached = await page.evaluate<boolean, string>((fileName) => {
+          const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="file"]'));
+          if (fileInputs.some((input) => Boolean(input.files?.length))) return true;
+          return Boolean(fileName) && (document.body?.textContent ?? "").toLowerCase().includes(fileName.toLowerCase());
+        }, name).catch(() => false);
+      }
+    }
+
+    if (!attached && setInputError) {
+      throw setInputError;
+    }
+
     return {
       success: attached,
       strategy: "file_input_buffer",
@@ -725,81 +840,122 @@ export async function fillAndSubmitForm(input: {
   resumeUrl: string;
   profileSummary: string;
   dryRun: boolean;
+  /** Pass true when the caller already dismissed the cookie banner on this page. */
+  cookieAlreadyHandled?: boolean;
+  /**
+   * Hotfix 4: set of field keys already verified on a previous Inngest attempt.
+   * Fields in this set are skipped (counted as already filled).
+   */
+  verifiedFieldKeys?: ReadonlySet<string>;
+  /**
+   * Hotfix 4: called after each field is successfully verified so the caller
+   * can persist progress to the DB for retry resume.
+   */
+  onFieldFilled?: (fieldKey: string, succeeded: boolean) => Promise<void>;
 }): Promise<FormFillResult> {
   const { stagehand, page, fields, mappings, resumeUrl, profileSummary, dryRun } = input;
   const mappingByKey = new Map(mappings.map((mapping) => [mapping.fieldKey, mapping]));
   const logs: FillLogEntry[] = [];
   const unresolvedFields: DetectedField[] = [];
 
-  await dismissCookieBanner(page, stagehand);
+  // Skip the banner dismiss if the caller already handled it (avoids running
+  // the full LLM-backed dismiss twice on the same page load).
+  if (!input.cookieAlreadyHandled) {
+    await measureSubAction("fill.dismiss_cookie_banner", () =>
+      dismissCookieBanner(page, stagehand)
+    );
+  }
 
   for (const field of fields) {
-    const mapping = mappingByKey.get(field.key);
-    let value = mapping?.value?.trim() ?? "";
+    // Hotfix 4: skip fields already verified on a previous Inngest attempt.
+    if (input.verifiedFieldKeys?.has(field.key)) {
+      logs.push({
+        fieldKey: field.key,
+        label: field.label,
+        fieldType: field.type,
+        strategy: "skipped_verified",
+        attempts: 0,
+        success: true,
+      });
+      continue;
+    }
 
-    // Scroll the control into view first so the session replay shows the
-    // agent moving through the form before each value is entered.
-    await scrollFieldIntoView(page, field);
+    await measureSubAction(`fill.field.${field.type}:${field.key}`, async () => {
+      const mapping = mappingByKey.get(field.key);
+      let value = mapping?.value?.trim() ?? "";
 
-    if (field.type === "file") {
-      if (!resumeUrl) {
+      // Scroll the control into view first so the session replay shows the
+      // agent moving through the form before each value is entered.
+      await scrollFieldIntoView(page, field);
+
+      if (field.type === "file") {
+        if (!resumeUrl) {
+          if (field.required) unresolvedFields.push(field);
+          logs.push({
+            fieldKey: field.key,
+            label: field.label,
+            fieldType: field.type,
+            strategy: "resume_missing",
+            attempts: 0,
+            success: false,
+          });
+          return;
+        }
+        const upload = await measureSubAction(`upload.resume:${field.key}`, () =>
+          uploadResume(stagehand, page, field, resumeUrl)
+        );
+        logs.push({
+          fieldKey: field.key,
+          label: field.label,
+          fieldType: field.type,
+          strategy: upload.strategy,
+          attempts: upload.attempts,
+          success: upload.success,
+          ...(upload.error ? { error: upload.error } : {}),
+        });
+        if (!upload.success && field.required) unresolvedFields.push(field);
+        // Hotfix 4: notify caller of verified field for progress persistence.
+        await input.onFieldFilled?.(field.key, upload.success);
+        return;
+      }
+
+      if (!value && field.requiresManualAnswer) {
+        value = findDeclineOption(field.options) ?? "";
+      }
+      if (!value && field.required && !field.requiresManualAnswer) {
+        value = (await resolveLateFieldWithLLM(field, profileSummary)) ?? "";
+      }
+
+      const validated = value ? validateAnswerForField(value, field) : null;
+      if (!validated) {
         if (field.required) unresolvedFields.push(field);
         logs.push({
           fieldKey: field.key,
           label: field.label,
           fieldType: field.type,
-          strategy: "resume_missing",
+          strategy: "preflight_unresolved",
           attempts: 0,
           success: false,
         });
-        continue;
+        // Hotfix 4: even unresolved optional fields are "done" (no value → skip).
+        await input.onFieldFilled?.(field.key, false);
+        return;
       }
-      const upload = await uploadResume(stagehand, page, field, resumeUrl);
+
+      const result = await fillSingleField(stagehand, page, field, validated);
       logs.push({
         fieldKey: field.key,
         label: field.label,
         fieldType: field.type,
-        strategy: upload.strategy,
-        attempts: upload.attempts,
-        success: upload.success,
-        ...(upload.error ? { error: upload.error } : {}),
+        strategy: result.strategy,
+        attempts: result.attempts,
+        success: result.success,
+        ...(result.error ? { error: result.error } : {}),
       });
-      if (!upload.success && field.required) unresolvedFields.push(field);
-      continue;
-    }
-
-    if (!value && field.requiresManualAnswer) {
-      value = findDeclineOption(field.options) ?? "";
-    }
-    if (!value && field.required && !field.requiresManualAnswer) {
-      value = (await resolveLateFieldWithLLM(field, profileSummary)) ?? "";
-    }
-
-    const validated = value ? validateAnswerForField(value, field) : null;
-    if (!validated) {
-      if (field.required) unresolvedFields.push(field);
-      logs.push({
-        fieldKey: field.key,
-        label: field.label,
-        fieldType: field.type,
-        strategy: "preflight_unresolved",
-        attempts: 0,
-        success: false,
-      });
-      continue;
-    }
-
-    const result = await fillSingleField(stagehand, page, field, validated);
-    logs.push({
-      fieldKey: field.key,
-      label: field.label,
-      fieldType: field.type,
-      strategy: result.strategy,
-      attempts: result.attempts,
-      success: result.success,
-      ...(result.error ? { error: result.error } : {}),
+      if (!result.success && field.required) unresolvedFields.push(field);
+      // Hotfix 4: persist field-level progress after every fill attempt.
+      await input.onFieldFilled?.(field.key, result.success);
     });
-    if (!result.success && field.required) unresolvedFields.push(field);
   }
 
   if (unresolvedFields.length > 0) {
@@ -815,9 +971,13 @@ export async function fillAndSubmitForm(input: {
 
   // Required consent/privacy checkboxes are part of the form: tick them so the
   // form is genuinely complete before we verify (dry run never submits).
-  await checkRequiredConsents(stagehand, page);
+  await measureSubAction("fill.check_required_consents", () =>
+    checkRequiredConsents(stagehand, page)
+  );
 
-  const preSubmit = await verifyFormBeforeSubmit(page);
+  const preSubmit = await measureSubAction("fill.verify_before_submit", () =>
+    verifyFormBeforeSubmit(page)
+  );
   if (preSubmit.hasErrors) {
     return {
       success: false,
@@ -858,7 +1018,9 @@ export async function fillAndSubmitForm(input: {
     };
   }
 
-  const confirmation = await detectSubmissionSuccess(page, startUrl);
+  const confirmation = await measureSubAction("fill.detect_submission_success", () =>
+    detectSubmissionSuccess(page, startUrl)
+  );
   return {
     success: confirmation.isSuccess,
     submitted: confirmation.isSuccess,

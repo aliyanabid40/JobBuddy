@@ -1,0 +1,90 @@
+# AI APPLY — LIVE TRACKER
+
+Full history: `docs/AI_APPLY_HISTORY.md` (do not delete). Map: `AI_APPLY_MAP.md`.
+Do not redo a part marked done unless a real DRY_RUN proves it broken.
+
+# ROLE
+Fix ONLY the AI Apply flow. Do not touch resume parsing, job matching, or manual apply.
+
+# SESSION START
+1. Read root `AGENTS.md`. Before editing a route / page / config, read the matching guide in `node_modules/next/dist/docs/`.
+2. Read this file + `AI_APPLY_MAP.md`. Do only the named part.
+
+# GROUND RULES
+- Real schema, real code (file+line), real runs. No secrets (env NAMES only).
+- DRY_RUN: throw at the final Submit click. Real ATS pages are OK.
+- Source-inspection tests do not prove the flow. A part is done only after a real DRY_RUN. New tests must be behavioural.
+- One part per session. End with `npm test` + `npx tsc --noEmit`, update STATUS, stop with: `Part N done. Permission for Part N+1?`
+- Never weaken a test. Never invent personal data.
+
+# STACK (keep)
+Served Inngest functions (`lib/inngest/functions.ts` `functions` array):
+- `detect-application-fields` (`job/application.detect`)
+- `detect-application-fields-failure`
+- `submit-job-application` (`job/application.submit`)
+- `submit-job-application-failure`
+- `sweep-orphaned-sessions` (cron `*/10`)
+Each detect/submit run uses its own Browserbase session (Stagehand + Browserbase SDK). CAPTCHA pause: `application/captcha.resolved`.
+
+`apply-to-job` / `job/apply.requested` is defined in the same file but **not served**. The migrated `application_runs` table exists in the live DB but is not used by the served functions.
+
+# HOW TO RUN TESTS
+```
+npm test              # node:test over tests/**/*.test.mjs (mostly source-inspection)
+npx tsc --noEmit
+```
+Real proof: Inngest dev `:8288` + Browserbase + `AI_APPLY_DRY_RUN=true`.
+
+# STATUS
+
+| Part | Status | Evidence |
+|---|---|---|
+| A Audit | done | Design decision + bug ledger below. LangGraph NOT wired in; flow patched. |
+| B Core fixes (7, 8, 10) | in progress | Bug 7 code+tests present; Bug 8 no deadline events in healthy run; Bug 10 refs match. |
+| C Page + form | not started | Needs real DRY_RUN on Lever + Greenhouse (Workable already reaches dry_run). |
+| D Human pauses | not started | Needs real run showing captcha/login pause+resume. |
+| E Submit + confirm | not started | Needs DRY_RUN guard throw test + confirmation capture. |
+| F Final | not started | Manual real-submit checklist at end. |
+
+## PART A — DESIGN DECISION: PATCH, DO NOT WIRE LANGGRAPH
+
+Decision: **Keep the served two-Inngest-function flow (detect + submit). Do NOT wire the LangGraph `aiApplyGraph` into it.**
+
+Reasons (real evidence):
+1. LangGraph is dead code: `src/agents/aiApplyGraph.ts` (+ re-export `lib/agents/aiApplyGraph.ts`) is imported by NO served Inngest function. Only `app/api/applications/[id]/answers/route.ts` calls `resumeAiApply` (fire-and-forget, try/caught). Live `application_runs` row count = 0.
+2. The served flow already satisfies the goal's core: real run `a219b9ac-336c-4535-b08b-145441f22b18` reached `status=dry_run` on a Workable posting — page opened, `page-classified=apply_form`, cookie scan, form detected, fields filled (8/11 incl. resume), zero deadline events.
+3. The Stagehand step loop already does observe→act→verify per step (scan → fill one field → read-back → fresh observe). Wiring LangGraph in would be a redesign with no proven benefit on a tight deadline and would create two parallel flows.
+
+Left as-is (out of scope): the unused LangGraph files + the `resumeAiApply` call. Do NOT expand them.
+
+Deadlines in code (source of truth): `DETECT_RUN_DEADLINE_MS = SUBMIT_RUN_DEADLINE_MS = 15 * 60 * 1000` (`lib/inngest/runGuards.ts`). `AI_APPLY_MAP.md`'s "10 min" note is stale.
+
+## PART A — BUG LEDGER (1–11)
+
+| # | Bug | Status | Evidence |
+|---|---|---|---|
+| 1 | CDP websocket / session lifecycle | fixed | one session per function run; run `a219b9ac` ended with 0 RUNNING Browserbase sessions. |
+| 2 | NonRetriableError hides real error | fixed | failed run `a1bab9c6` kept machine `error_code=PAGE_LOAD_TIMEOUT`, `failed_step=fill-form-1`. |
+| 3 | Cookie banner (LLM 15s timeout) | fixed | run `a219b9ac` emitted `cookie_banner: none found` inside the 3s deterministic budget. |
+| 4 | UI spinner / hard deadlines | see #8 | — |
+| 5 | Resume asked as missing field | fixed | `uploadResume` resolves file input deterministically first; run `a219b9ac` → `filled_fields.resume=true`. Behavioural test `tests/part11_resume_upload.test.mjs` (3/3). |
+| 6 | classifier before click | fixed | run `a219b9ac` emitted `page-classified=apply_form` before fill. |
+| 7 | `db_error` vs `application_not_found` | fixed | `lib/inngest/submitContext.ts` + behavioural test `tests/part1_submit_context.test.mjs`. |
+| 8 | deadline timers after completion | fixed | `executeWithRunDeadline` clears timer in `finally` (`runGuards.ts` L117–119); run `a219b9ac` had NO `deadline-*` events. |
+| 9 | captcha/login pause at ANY stage | verify in Part D | code paths exist; needs a real captcha/login run. |
+| 10 | Inngest memory mode / project match | fixed | env `NEXT_PUBLIC_SUPABASE_URL` ref == MCP ref == `adizcgpjzmxjfcqpzmnj`; app `/api/inngest` HTTP 200; Inngest `:8288/health` 200. |
+| 11 | sweeper cron | intentionally off | `sweepOrphanedSessions` still commented out of `functions` array. |
+
+## OPEN ISSUES
+- Bug 9 (captcha/login pause+resume at any stage) not yet proven by a real run — Part D.
+- Part C not yet run on Lever/Greenhouse.
+- Event mismatch: `POST /api/applications/[id]/answers` also sends `job/apply.ready` (no receiver).
+- Browserbase key lists one project `42731e31-964e-434b-bc35-96de946ba301` == `BROWSERBASE_PROJECT_ID`.
+
+## Manual Real-Submit Checklist (Part F)
+
+1. Choose one job; verify employer, role, posting URL. Review every filled answer, especially legal/eligibility/demographic.
+2. Complete any CAPTCHA/login yourself. Confirm the session is on the expected ATS page.
+3. Before a real submit, explicitly authorize `AI_APPLY_DRY_RUN=false` for that run only. Until then keep it `true`; the final Submit click must throw.
+4. Personally approve the final Submit. Verify the ATS confirmation page/email; record confirmation text, time, application id, event timeline, session replay.
+5. Confirm DB status matches ATS evidence, credits consumed/refunded correctly, and 0 Browserbase sessions RUNNING.
