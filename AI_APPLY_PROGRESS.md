@@ -41,10 +41,10 @@ Real proof: Inngest dev `:8288` + Browserbase + `AI_APPLY_DRY_RUN=true`.
 |---|---|---|
 | A Audit | done | Design decision + bug ledger below. LangGraph NOT wired in; flow patched. |
 | B Core fixes (7, 8, 10) | done | Bug 7 code+tests present; Bug 8 no `deadline-*` events in healthy run; Bug 10 refs match. |
-| C Page + form | partial | Workable run `a219b9ac` → `dry_run` (8/11 fields incl. resume). Lever+Greenhouse BLOCKED on a real cloud CAPTCHA/bot-check (datacenter IP). |
+| C Page + form | partial | Workable runs `a219b9ac` + `b9454090` → `dry_run` (8/11 fields incl. resume; classifier→cookie→scroll→fill with read-back). Lever+Greenhouse BLOCKED on a real cloud CAPTCHA/bot-check (datacenter IP). |
 | D Human pauses | partial | captcha pause WORKS in detect stage at Lever + Greenhouse (run `d1c4a2f8`: `page-classified=captcha`, `captcha_required`). Submit-stage pause + resume re-emit verified (`a1bb333d` attempt 2). Deviation: session does NOT survive the pause (documented below). |
 | E Submit + confirm | done | Hard `assertSubmitClickAllowed()` guard now called at the real Submit click (`fillAndSubmitForm` L1027, `safeSubmitAndConfirm` L280). Behavioural tests `tests/part12_dry_run_guard.test.mjs` (5/5): guard throws at click, Submit never clicked; confirmation capture now returns URL + reference number. |
-| F Final | not started | Manual real-submit checklist below. |
+| F Final | done | Manual real-submit checklist + evidence list + risks + sweeper reminder below. Fresh real DRY_RUN `b9454090` after Part E changes: `dry_run`, 8/11 fields, 0 leaks. |
 
 ## PART A — DESIGN DECISION: PATCH, DO NOT WIRE LANGGRAPH
 
@@ -84,15 +84,37 @@ Deadlines in code (source of truth): `DETECT_RUN_DEADLINE_MS = SUBMIT_RUN_DEADLI
 Intended: keep the Browserbase session RUNNING across a captcha pause (`closeStagehandOnly`). Observed: with `keepAlive=false` the session auto-ends before the human resumes (session `7103c4af` ENDED at 13:18:26, resume at 13:19:15) → resume creates a NEW session which risks `cdp_connect_failed` and re-classifies the captcha. Pause/resume STILL completes (attempt 2 pauses again), but the same-session intent does not hold. Fix option: enable Browserbase `keepAlive` for captcha-paused runs, then release before the 24h wait.
 
 ## OPEN ISSUES
-- Bug 9 (captcha/login pause+resume at any stage) not yet proven by a real run — Part D.
-- Part C not yet run on Lever/Greenhouse.
+- Bug 9: detect-stage captcha pause proven (Lever + Greenhouse); submit-stage pause only code-verified. Same-session resume deviation open (Part D).
+- Lever + Greenhouse real fill blocked on a genuine cloud CAPTCHA/bot-check (datacenter IP). No proxy/stealth enabled.
+- Real submit click (`AI_APPLY_DRY_RUN=false`) never exercised by an agent (by design) — see Part F.
 - Event mismatch: `POST /api/applications/[id]/answers` also sends `job/apply.ready` (no receiver).
 - Browserbase key lists one project `42731e31-964e-434b-bc35-96de946ba301` == `BROWSERBASE_PROJECT_ID`.
 
-## Manual Real-Submit Checklist (Part F)
+## PART F — MANUAL REAL-SUBMIT CHECKLIST (run by YOU)
 
-1. Choose one job; verify employer, role, posting URL. Review every filled answer, especially legal/eligibility/demographic.
-2. Complete any CAPTCHA/login yourself. Confirm the session is on the expected ATS page.
-3. Before a real submit, explicitly authorize `AI_APPLY_DRY_RUN=false` for that run only. Until then keep it `true`; the final Submit click must throw.
-4. Personally approve the final Submit. Verify the ATS confirmation page/email; record confirmation text, time, application id, event timeline, session replay.
-5. Confirm DB status matches ATS evidence, credits consumed/refunded correctly, and 0 Browserbase sessions RUNNING.
+Dry-run is proven (run `b9454090-7715-49f2-96d3-555826dddba7`, Workable/Devsinc → `dry_run`, 8/11 fields incl. resume, 0 leaks). This checklist is for the ONE real submit you run yourself with `AI_APPLY_DRY_RUN=false`. Do not ask an agent to flip that flag.
+
+1. Pick one job; verify employer + role + posting URL. Prefer a Workable posting (Lever/Greenhouse currently hit a cloud CAPTCHA — see risks).
+2. Set `AI_APPLY_DRY_RUN=false` for that run ONLY (edit `.env.local`, restart app+Inngest). Keep it `true` otherwise; the Submit click throws when it is `true`.
+3. Review every filled answer in the UI, especially legal/eligibility/demographic fields. Never approve invented data.
+4. Drive the run: `node --env-file=.env.local scripts/dev-apply-run.ts --job-id <uuid> --watch` (or click AI Apply in the app).
+5. If paused on CAPTCHA/login (`missing_info`/`failure_reason=captcha`): open Watch Live, solve it yourself, click Resume (or `node --env-file=.env.local scripts/dev-apply-run.ts --resume <applicationId>`). Never bypass a captcha.
+6. Approve the final Submit yourself. Then verify on the ATS confirmation page AND the confirmation email.
+
+### Evidence to collect for the real submit
+- `job_applications` row: `status=submitted`, `tracker_stage=submitted`, `failure_reason` null.
+- `application_events` row `application_submitted` with `confirmed=true`, `confirmationText`, `confirmationUrl`, `referenceNumber`, `sessionReplayUrl`.
+- The ATS confirmation page URL + reference number (must match the captured evidence).
+- Browserbase Session Replay of the run (from `sessionReplayUrl`).
+- Credits: note consumed vs refunded (`reserve_application_credit` / `refund_application_credit`).
+- Browserbase: 0 RUNNING sessions after the run.
+
+### Still untested / risky (be honest)
+- **Lever + Greenhouse real fill**: blocked by a genuine cloud CAPTCHA/bot-check (datacenter IP). `solveCaptchas:true` did not clear it. Options if needed: enable `BROWSERBASE_PROXIES` / residential proxy / `BROWSERBASE_ADVANCED_STEALTH` (all OFF by default). Not changed here.
+- **Real submit click** with `AI_APPLY_DRY_RUN=false`: never exercised by an agent (by design).
+- **Submit-stage captcha pause**: code path exists; only detect-stage pause was proven by a real run.
+- **Same-session resume after pause**: does NOT hold (see Part D deviation) — a fresh session is created on resume.
+- **Confirmation reference-number scrape**: regex-based; a site whose reference text does not match may yield `unconfirmed` even though it did submit (safe default, but verify manually).
+
+### REMINDER: re-enable the sweeper
+`sweep-orphaned-sessions` (cron `*/10`) is still commented out of the `functions` array in `lib/inngest/functions.ts`. Re-enable it when the user says so (Bug 11).
