@@ -1,9 +1,12 @@
 import {
   BadgeCheck,
   Bot,
+  ClipboardCheck,
   FileText,
   ListChecks,
   LockKeyhole,
+  Mail,
+  MessageSquare,
   MonitorPlay,
   PenLine,
   RotateCcw,
@@ -77,6 +80,24 @@ export function Features() {
         <FeatureCard icon={ListChecks} title="Application pipeline">
           Track every application from Queued to Submitted with real-time status,
           so you always know what the agent is working on.
+        </FeatureCard>
+
+        <FeatureCard icon={ClipboardCheck} title="ATS resume scorer">
+          Upload your resume and get a 100-point ATS score covering sections,
+          length, contact info, formatting and keyword fit — with tailored tips to
+          beat applicant tracking systems.
+        </FeatureCard>
+
+        <FeatureCard icon={Mail} title="AI cover letter generator">
+          Generate a short, professional cover letter for any role from your
+          resume and the job description. It uses only your real facts — never
+          invents experience — and mentions the job title and company.
+        </FeatureCard>
+
+        <FeatureCard icon={MessageSquare} title="Mock interview prep">
+          Practice with 5 AI-generated questions tailored to the role and company
+          — technical, behavioral, situational and role-fit. Each answer gets a
+          strict 0–100 score, feedback, strengths and gaps, plus a model answer.
         </FeatureCard>
 
         <FeatureCard

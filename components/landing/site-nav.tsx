@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Menu, X } from "lucide-react";
 import { Container } from "@/components/landing/shared";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const NAV_LINKS = [
   { label: "Features", href: "#features" },
@@ -84,6 +85,7 @@ export function SiteNav({ isSignedIn }: SiteNavProps) {
               Sign in
             </Link>
           ) : null}
+          <ThemeToggle />
           <Link
             href={primaryHref}
             className="btn-primary inline-flex h-10 items-center justify-center rounded-xl px-4 text-sm font-semibold outline-none focus-visible:outline-none"
@@ -123,6 +125,10 @@ export function SiteNav({ isSignedIn }: SiteNavProps) {
               </a>
             ))}
             <div className="mt-3 flex flex-col gap-2 border-t border-border pt-4">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-muted-foreground">Theme</span>
+                <ThemeToggle />
+              </div>
               {!isSignedIn ? (
                 <Link
                   href="/login"
