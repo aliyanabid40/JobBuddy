@@ -276,13 +276,12 @@ function StepperView({
 
               {/* Label */}
               <span
-                className={`min-w-0 break-words text-xs ${
-                  isCurrent
+                className={`min-w-0 break-words text-xs ${isCurrent
                     ? "font-bold text-foreground"
                     : isDone
-                    ? "text-muted-foreground line-through decoration-muted-foreground/50"
-                    : "text-muted-foreground"
-                }`}
+                      ? "text-muted-foreground line-through decoration-muted-foreground/50"
+                      : "text-muted-foreground"
+                  }`}
               >
                 {label}
               </span>
@@ -362,7 +361,7 @@ export function ApplyDialog({
           setAutoCoverLetterText(d.coverLetter.content);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -632,7 +631,8 @@ export function ApplyDialog({
           Pick<ApplyRequestFailure, "message" | "actionLabel" | "actionHref">
         > = {
           NO_CREDITS: {
-            message: "You've used today's automatic applications.",
+            message:
+              body?.error || "You've used today's automatic applications.",
             actionLabel: "Upgrade",
             actionHref: "/dashboard/billing",
           },
@@ -747,86 +747,84 @@ export function ApplyDialog({
         {renderDialogHeader()}
 
         <DialogScrollBody>
-        <div className="box-border w-full min-w-0 space-y-3 pt-1">
-          {/* Option A: Manual apply */}
-          {canApplyManually ? (
-            <a
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => handleOpenChange(false)}
-              className={`group flex items-start gap-3 rounded-2xl border border-border bg-card p-4 transition-all hover:border-accent-border hover:bg-accent-soft ${
-                isStarting ? "pointer-events-none opacity-50" : ""
-              }`}
+          <div className="box-border w-full min-w-0 space-y-3 pt-1">
+            {/* Option A: Manual apply */}
+            {canApplyManually ? (
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => handleOpenChange(false)}
+                className={`group flex items-start gap-3 rounded-2xl border border-border bg-card p-4 transition-all hover:border-accent-border hover:bg-accent-soft ${isStarting ? "pointer-events-none opacity-50" : ""
+                  }`}
+              >
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted text-muted-foreground group-hover:border-accent-border group-hover:text-accent-text">
+                  <ExternalLink className="size-4" />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-xs font-bold text-foreground">
+                    Apply Manually
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-muted-foreground leading-relaxed">
+                    Open the official employer form in a new tab and fill it out yourself.
+                  </span>
+                </span>
+              </a>
+            ) : (
+              <div className="box-border flex w-full min-w-0 items-start gap-3 rounded-2xl border border-border bg-card-elevated p-4 opacity-60">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground">
+                  <ExternalLink className="size-4" />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-xs font-semibold text-muted-foreground">
+                    Apply Manually
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                    This listing has no external application URL.
+                  </span>
+                </span>
+              </div>
+            )}
+
+            {/* Option B: AI Automatic apply */}
+            <button
+              type="button"
+              onClick={handleAutomaticApply}
+              disabled={isStarting || captchaCooldown}
+              className={`group box-border flex w-full min-w-0 items-start gap-3 rounded-2xl border p-4 text-left transition-all ${isStarting
+                  ? "border-accent-border bg-accent-soft cursor-wait"
+                  : captchaCooldown
+                    ? "border-border bg-card-elevated opacity-60 cursor-not-allowed"
+                    : "border-border bg-card hover:border-accent-border hover:bg-accent-soft cursor-pointer"
+                }`}
             >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted text-muted-foreground group-hover:border-accent-border group-hover:text-accent-text">
-                <ExternalLink className="size-4" />
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-accent-border bg-accent-soft text-accent-text">
+                {isStarting ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Sparkles className="size-4" />
+                )}
               </span>
               <span className="flex-1 min-w-0">
                 <span className="block text-xs font-bold text-foreground">
-                  Apply Manually
+                  {isStarting
+                    ? "Starting AI Agent..."
+                    : captchaCooldown
+                      ? "Apply Manually Recommended"
+                      : "Apply Automatically using AI Agent"}
                 </span>
                 <span className="mt-0.5 block text-[11px] text-muted-foreground leading-relaxed">
-                  Open the official employer form in a new tab and fill it out yourself.
+                  {isStarting
+                    ? "Setting up browser session and scanning the application form..."
+                    : manualOnly
+                      ? "Wellfound may require login. The AI will stop and refund your credit if a login wall is detected."
+                      : captchaCooldown
+                        ? "This job asked for a CAPTCHA recently. Please apply manually, or try again in a few minutes."
+                        : "JobBuddy opens the job form, scans the requirements, and fills it using your profile & resume."}
                 </span>
               </span>
-            </a>
-          ) : (
-            <div className="box-border flex w-full min-w-0 items-start gap-3 rounded-2xl border border-border bg-card-elevated p-4 opacity-60">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground">
-                <ExternalLink className="size-4" />
-              </span>
-              <span className="flex-1 min-w-0">
-                <span className="block text-xs font-semibold text-muted-foreground">
-                  Apply Manually
-                </span>
-                <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                  This listing has no external application URL.
-                </span>
-              </span>
-            </div>
-          )}
-
-          {/* Option B: AI Automatic apply */}
-          <button
-            type="button"
-            onClick={handleAutomaticApply}
-            disabled={isStarting || captchaCooldown}
-              className={`group box-border flex w-full min-w-0 items-start gap-3 rounded-2xl border p-4 text-left transition-all ${
-              isStarting
-                ? "border-accent-border bg-accent-soft cursor-wait"
-                : captchaCooldown
-                ? "border-border bg-card-elevated opacity-60 cursor-not-allowed"
-                : "border-border bg-card hover:border-accent-border hover:bg-accent-soft cursor-pointer"
-            }`}
-          >
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-accent-border bg-accent-soft text-accent-text">
-              {isStarting ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Sparkles className="size-4" />
-              )}
-            </span>
-            <span className="flex-1 min-w-0">
-              <span className="block text-xs font-bold text-foreground">
-                {isStarting
-                  ? "Starting AI Agent..."
-                  : captchaCooldown
-                  ? "Apply Manually Recommended"
-                  : "Apply Automatically using AI Agent"}
-              </span>
-              <span className="mt-0.5 block text-[11px] text-muted-foreground leading-relaxed">
-                {isStarting
-                  ? "Setting up browser session and scanning the application form..."
-                  : manualOnly
-                  ? "Wellfound may require login. The AI will stop and refund your credit if a login wall is detected."
-                  : captchaCooldown
-                  ? "This job asked for a CAPTCHA recently. Please apply manually, or try again in a few minutes."
-                  : "JobBuddy opens the job form, scans the requirements, and fills it using your profile & resume."}
-              </span>
-            </span>
-          </button>
-        </div>
+            </button>
+          </div>
         </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
@@ -849,38 +847,38 @@ export function ApplyDialog({
         {renderDialogHeader()}
 
         <DialogScrollBody>
-        <div className="box-border w-full min-w-0 rounded-2xl border border-border bg-card-elevated p-4" aria-live="polite">
-          <StepperView
-            currentStep={currentStep}
-            statusMessage={statusMessage}
-            attemptCount={appData?.attempt_count}
-            elapsedSeconds={elapsedSeconds}
-          />
-        </div>
-
-        <p className="text-[11px] text-muted-foreground leading-relaxed">
-          You can close this window, we will keep working in the background.
-        </p>
-
-        {applicationId && (
-          <div className="box-border flex w-full min-w-0 flex-wrap items-center gap-3">
-            <BrowserbaseSessionActions
-              applicationId={applicationId}
-              sessionId={appData?.browserbase_session_id}
-              sessionUrl={appData?.browserbase_session_url}
-              active={["queued", "scanning", "in_progress"].includes(appStatus ?? "")}
-              compact
+          <div className="box-border w-full min-w-0 rounded-2xl border border-border bg-card-elevated p-4" aria-live="polite">
+            <StepperView
+              currentStep={currentStep}
+              statusMessage={statusMessage}
+              attemptCount={appData?.attempt_count}
+              elapsedSeconds={elapsedSeconds}
             />
-            {canApplyManually && (
-              <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-accent-text hover:underline">
-                Open job posting
-              </a>
-            )}
-            <Link href="/dashboard/jobs" onClick={() => handleOpenChange(false)} className="text-xs font-semibold text-muted-foreground hover:underline">
-              Back to Jobs
-            </Link>
           </div>
-        )}
+
+          <p className="text-[11px] text-muted-foreground leading-relaxed">
+            You can close this window, we will keep working in the background.
+          </p>
+
+          {applicationId && (
+            <div className="box-border flex w-full min-w-0 flex-wrap items-center gap-3">
+              <BrowserbaseSessionActions
+                applicationId={applicationId}
+                sessionId={appData?.browserbase_session_id}
+                sessionUrl={appData?.browserbase_session_url}
+                active={["queued", "scanning", "in_progress"].includes(appStatus ?? "")}
+                compact
+              />
+              {canApplyManually && (
+                <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-accent-text hover:underline">
+                  Open job posting
+                </a>
+              )}
+              <Link href="/dashboard/jobs" onClick={() => handleOpenChange(false)} className="text-xs font-semibold text-muted-foreground hover:underline">
+                Back to Jobs
+              </Link>
+            </div>
+          )}
         </DialogScrollBody>
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
           <Link
@@ -911,49 +909,49 @@ export function ApplyDialog({
         {renderDialogHeader()}
 
         <DialogScrollBody>
-        <div
-          role="alert"
-          className="box-border w-full min-w-0 space-y-2 rounded-2xl border border-warning-border bg-card p-4"
-        >
-          <div className="flex items-center gap-2 text-xs font-bold text-warning">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>
+          <div
+            role="alert"
+            className="box-border w-full min-w-0 space-y-2 rounded-2xl border border-warning-border bg-card p-4"
+          >
+            <div className="flex items-center gap-2 text-xs font-bold text-warning">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>
+                {isCaptchaPause
+                  ? "CAPTCHA or Sign-in Verification Required"
+                  : "Missing info — needs your answer"}
+              </span>
+            </div>
+            <p className="break-words [overflow-wrap:anywhere] text-xs text-warning leading-relaxed">
               {isCaptchaPause
-                ? "CAPTCHA or Sign-in Verification Required"
-                : "Missing info — needs your answer"}
-            </span>
-          </div>
-          <p className="break-words [overflow-wrap:anywhere] text-xs text-warning leading-relaxed">
-            {isCaptchaPause
-              ? "Open the interactive browser to complete the CAPTCHA or sign in. Return here and resume so AI can continue on the same page."
-              : statusMessage ||
+                ? "Open the interactive browser to complete the CAPTCHA or sign in. Return here and resume so AI can continue on the same page."
+                : statusMessage ||
                 `${missingFieldsList.length || "Some"} question(s) need your explicit input to complete this application.`}
-          </p>
-          {isCaptchaPause && captchaResumeError ? (
-            <p role="alert" className="break-words text-xs text-destructive">
-              {captchaResumeError}
             </p>
-          ) : null}
-        </div>
-
-        {isCaptchaPause && applicationId && (
-          <div className="box-border flex w-full min-w-0 flex-wrap items-center gap-3">
-            <BrowserbaseSessionActions
-              applicationId={applicationId}
-              sessionId={appData?.browserbase_session_id}
-              sessionUrl={appData?.browserbase_session_url}
-              active={true}
-              compact
-              humanControl
-            />
+            {isCaptchaPause && captchaResumeError ? (
+              <p role="alert" className="break-words text-xs text-destructive">
+                {captchaResumeError}
+              </p>
+            ) : null}
           </div>
-        )}
+
+          {isCaptchaPause && applicationId && (
+            <div className="box-border flex w-full min-w-0 flex-wrap items-center gap-3">
+              <BrowserbaseSessionActions
+                applicationId={applicationId}
+                sessionId={appData?.browserbase_session_id}
+                sessionUrl={appData?.browserbase_session_url}
+                active={true}
+                compact
+                humanControl
+              />
+            </div>
+          )}
         </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
           <DialogClose
             render={
-                <Button variant="ghost" size="sm" className="w-full min-w-0 text-xs text-muted-foreground sm:w-auto">
+              <Button variant="ghost" size="sm" className="w-full min-w-0 text-xs text-muted-foreground sm:w-auto">
                 Close
               </Button>
             }
@@ -1027,51 +1025,51 @@ export function ApplyDialog({
         {renderDialogHeader()}
 
         <DialogScrollBody>
-        <div className="box-border w-full min-w-0 space-y-2 rounded-2xl border border-accent-border bg-card p-5 text-center">
-          <CheckCircle2 className="w-10 h-10 text-accent mx-auto" />
-          <h3 className="text-sm font-bold text-foreground">
-            Successfully Applied
-          </h3>
-          <p className="text-xs text-muted-foreground leading-relaxed max-w-sm mx-auto">
-            JobBuddy has filled and submitted your application using your profile, resume, and saved questionnaire answers.
-          </p>
-        </div>
-
-        {applicationId && (
-          <div className="box-border flex w-full min-w-0 flex-wrap items-center gap-3">
-            <BrowserbaseSessionActions applicationId={applicationId} sessionId={appData?.browserbase_session_id} sessionUrl={appData?.browserbase_session_url} active={false} compact />
-            {canApplyManually && <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-accent-text hover:underline">Open job posting</a>}
-            <Link href="/dashboard/jobs" onClick={() => handleOpenChange(false)} className="text-xs font-semibold text-muted-foreground hover:underline">Back to Jobs</Link>
+          <div className="box-border w-full min-w-0 space-y-2 rounded-2xl border border-accent-border bg-card p-5 text-center">
+            <CheckCircle2 className="w-10 h-10 text-accent mx-auto" />
+            <h3 className="text-sm font-bold text-foreground">
+              Successfully Applied
+            </h3>
+            <p className="text-xs text-muted-foreground leading-relaxed max-w-sm mx-auto">
+              JobBuddy has filled and submitted your application using your profile, resume, and saved questionnaire answers.
+            </p>
           </div>
-        )}
 
-        {autoCoverLetterText && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
-            <div className="flex items-center gap-1.5 text-muted-foreground">
-              <FileText className="w-3.5 h-3.5 text-accent-text" />
-              <span>Cover letter: <strong className="text-foreground">auto-generated</strong></span>
+          {applicationId && (
+            <div className="box-border flex w-full min-w-0 flex-wrap items-center gap-3">
+              <BrowserbaseSessionActions applicationId={applicationId} sessionId={appData?.browserbase_session_id} sessionUrl={appData?.browserbase_session_url} active={false} compact />
+              {canApplyManually && <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-accent-text hover:underline">Open job posting</a>}
+              <Link href="/dashboard/jobs" onClick={() => handleOpenChange(false)} className="text-xs font-semibold text-muted-foreground hover:underline">Back to Jobs</Link>
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowAutoCoverLetter(true)}
-              className="h-7 px-2.5 text-xs font-semibold text-accent-text hover:text-accent-text"
-            >
-              View
-            </Button>
-          </div>
-        )}
+          )}
 
-        <CoverLetterDialog
-          open={showAutoCoverLetter}
-          onOpenChange={setShowAutoCoverLetter}
-          jobId={jobId}
-          jobTitle={roleLabel}
-          company={companyLabel}
-          initialContent={autoCoverLetterText}
-          readOnly
-        />
+          {autoCoverLetterText && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
+              <div className="flex items-center gap-1.5 text-muted-foreground">
+                <FileText className="w-3.5 h-3.5 text-accent-text" />
+                <span>Cover letter: <strong className="text-foreground">auto-generated</strong></span>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowAutoCoverLetter(true)}
+                className="h-7 px-2.5 text-xs font-semibold text-accent-text hover:text-accent-text"
+              >
+                View
+              </Button>
+            </div>
+          )}
+
+          <CoverLetterDialog
+            open={showAutoCoverLetter}
+            onOpenChange={setShowAutoCoverLetter}
+            jobId={jobId}
+            jobTitle={roleLabel}
+            company={companyLabel}
+            initialContent={autoCoverLetterText}
+            readOnly
+          />
         </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
@@ -1099,9 +1097,9 @@ export function ApplyDialog({
       <>
         {renderDialogHeader()}
         <DialogScrollBody>
-        <div className="box-border w-full min-w-0 break-words rounded-2xl border border-border bg-card-elevated p-4 text-sm text-muted-foreground" aria-live="polite">
-          The form was checked, but AI_APPLY_DRY_RUN is enabled, so nothing was submitted.
-        </div>
+          <div className="box-border w-full min-w-0 break-words rounded-2xl border border-border bg-card-elevated p-4 text-sm text-muted-foreground" aria-live="polite">
+            The form was checked, but AI_APPLY_DRY_RUN is enabled, so nothing was submitted.
+          </div>
         </DialogScrollBody>
         <DialogFooter className="w-full min-w-0 flex-col-reverse flex-wrap items-stretch gap-3 sm:flex-row">
           <Link
@@ -1128,73 +1126,73 @@ export function ApplyDialog({
         {renderDialogHeader()}
 
         <DialogScrollBody>
-        <div className="box-border w-full min-w-0 space-y-1.5 rounded-2xl border border-error-border bg-card p-4">
-          <div className="flex items-center justify-between gap-2 text-xs font-bold text-destructive">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>Automation Stopped</span>
+          <div className="box-border w-full min-w-0 space-y-1.5 rounded-2xl border border-error-border bg-card p-4">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-destructive">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>Automation Stopped</span>
+              </div>
+              <span
+                data-testid="failure-reason-badge"
+                className="rounded-md border border-error-border bg-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-destructive"
+              >
+                {shortReason}
+              </span>
             </div>
-            <span
-              data-testid="failure-reason-badge"
-              className="rounded-md border border-error-border bg-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-destructive"
+            <p className="box-border w-full min-w-0 break-words [overflow-wrap:anywhere] text-xs text-muted-foreground leading-relaxed">
+              {appData?.error || statusMessage || appData?.error_log || "The application encountered a blocker or timeout."}
+            </p>
+            <div
+              data-testid="failure-run-details"
+              className="flex flex-wrap gap-x-3 gap-y-1 pt-1 text-[10px] text-muted-foreground"
             >
-              {shortReason}
-            </span>
-          </div>
-          <p className="box-border w-full min-w-0 break-words [overflow-wrap:anywhere] text-xs text-muted-foreground leading-relaxed">
-            {appData?.error || statusMessage || appData?.error_log || "The application encountered a blocker or timeout."}
-          </p>
-          <div
-            data-testid="failure-run-details"
-            className="flex flex-wrap gap-x-3 gap-y-1 pt-1 text-[10px] text-muted-foreground"
-          >
-            {appData?.failed_step && <span>Step: {appData.failed_step}</span>}
-            {attemptLabel && <span>{attemptLabel}</span>}
-            {failedElapsedSeconds !== null && (
-              <span>Elapsed: {formatElapsedTime(failedElapsedSeconds)}</span>
-            )}
-            {reasonInfo && <span>Failure reason: {reasonInfo.code}</span>}
-          </div>
-          <p className="text-[11px] text-muted-foreground/80 pt-1">
-            Your application credit was refunded.
-          </p>
-        </div>
-
-        {applicationId && (
-          <div className="box-border flex w-full min-w-0 flex-wrap items-center gap-3">
-            <BrowserbaseSessionActions applicationId={applicationId} sessionId={appData?.browserbase_session_id} sessionUrl={appData?.browserbase_session_url} active={false} compact />
-            {canApplyManually && <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-accent-text hover:underline">Open job posting</a>}
-            <Link href="/dashboard/jobs" onClick={() => handleOpenChange(false)} className="text-xs font-semibold text-muted-foreground hover:underline">Back to Jobs</Link>
-          </div>
-        )}
-
-        {autoCoverLetterText && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
-            <div className="flex items-center gap-1.5 text-muted-foreground">
-              <FileText className="w-3.5 h-3.5 text-accent-text" />
-              <span>Cover letter: <strong className="text-foreground">auto-generated</strong></span>
+              {appData?.failed_step && <span>Step: {appData.failed_step}</span>}
+              {attemptLabel && <span>{attemptLabel}</span>}
+              {failedElapsedSeconds !== null && (
+                <span>Elapsed: {formatElapsedTime(failedElapsedSeconds)}</span>
+              )}
+              {reasonInfo && <span>Failure reason: {reasonInfo.code}</span>}
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowAutoCoverLetter(true)}
-              className="h-7 px-2.5 text-xs font-semibold text-accent-text hover:text-accent-text"
-            >
-              View
-            </Button>
+            <p className="text-[11px] text-muted-foreground/80 pt-1">
+              Your application credit was refunded.
+            </p>
           </div>
-        )}
 
-        <CoverLetterDialog
-          open={showAutoCoverLetter}
-          onOpenChange={setShowAutoCoverLetter}
-          jobId={jobId}
-          jobTitle={roleLabel}
-          company={companyLabel}
-          initialContent={autoCoverLetterText}
-          readOnly
-        />
+          {applicationId && (
+            <div className="box-border flex w-full min-w-0 flex-wrap items-center gap-3">
+              <BrowserbaseSessionActions applicationId={applicationId} sessionId={appData?.browserbase_session_id} sessionUrl={appData?.browserbase_session_url} active={false} compact />
+              {canApplyManually && <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-accent-text hover:underline">Open job posting</a>}
+              <Link href="/dashboard/jobs" onClick={() => handleOpenChange(false)} className="text-xs font-semibold text-muted-foreground hover:underline">Back to Jobs</Link>
+            </div>
+          )}
+
+          {autoCoverLetterText && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
+              <div className="flex items-center gap-1.5 text-muted-foreground">
+                <FileText className="w-3.5 h-3.5 text-accent-text" />
+                <span>Cover letter: <strong className="text-foreground">auto-generated</strong></span>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowAutoCoverLetter(true)}
+                className="h-7 px-2.5 text-xs font-semibold text-accent-text hover:text-accent-text"
+              >
+                View
+              </Button>
+            </div>
+          )}
+
+          <CoverLetterDialog
+            open={showAutoCoverLetter}
+            onOpenChange={setShowAutoCoverLetter}
+            jobId={jobId}
+            jobTitle={roleLabel}
+            company={companyLabel}
+            initialContent={autoCoverLetterText}
+            readOnly
+          />
         </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
@@ -1244,13 +1242,13 @@ export function ApplyDialog({
         {renderDialogHeader()}
 
         <DialogScrollBody>
-        <div
-          className="box-border w-full min-w-0 break-words rounded-xl border border-error-border bg-card p-3 text-sm text-destructive [overflow-wrap:anywhere]"
-          role="alert"
-          aria-live="assertive"
-        >
-          {failure.message}
-        </div>
+          <div
+            className="box-border w-full min-w-0 break-words rounded-xl border border-error-border bg-card p-3 text-sm text-destructive [overflow-wrap:anywhere]"
+            role="alert"
+            aria-live="assertive"
+          >
+            {failure.message}
+          </div>
         </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
@@ -1296,14 +1294,14 @@ export function ApplyDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       {(controlledOpen === undefined || triggerButton !== undefined) && (
         <DialogTrigger render={triggerButton ?? (
-            <button
-              type="button"
-              className="flex-1 sm:flex-none w-full h-9 sm:h-10 px-4 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 bg-accent text-accent-foreground hover:bg-accent-hover border border-accent-border shadow-xs"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-accent-foreground" />
-              <span>Apply Now</span>
-            </button>
-          )} />
+          <button
+            type="button"
+            className="flex-1 sm:flex-none w-full h-9 sm:h-10 px-4 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 bg-accent text-accent-foreground hover:bg-accent-hover border border-accent-border shadow-xs"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-accent-foreground" />
+            <span>Apply Now</span>
+          </button>
+        )} />
       )}
 
       <DialogContent
@@ -1313,16 +1311,16 @@ export function ApplyDialog({
         {phase === "idle" || phase === "starting"
           ? renderChoices()
           : phase === "error"
-          ? renderRequestError()
-          : phase === "tracking"
-          ? renderTracking()
-          : phase === "missing_info"
-          ? renderMissingInfo()
-          : phase === "submitted"
-          ? renderSubmitted()
-          : phase === "dry_run"
-          ? renderDryRun()
-          : renderFailed()}
+            ? renderRequestError()
+            : phase === "tracking"
+              ? renderTracking()
+              : phase === "missing_info"
+                ? renderMissingInfo()
+                : phase === "submitted"
+                  ? renderSubmitted()
+                  : phase === "dry_run"
+                    ? renderDryRun()
+                    : renderFailed()}
       </DialogContent>
     </Dialog>
   );

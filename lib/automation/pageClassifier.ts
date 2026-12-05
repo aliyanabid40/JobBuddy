@@ -316,8 +316,12 @@ export async function classifyPage(
         if (!text || text.length > 60) continue;
         if (!applyRe.test(text) || forbiddenApplyRe.test(text)) continue;
         applyButtonCount += 1;
-        const href = el.getAttribute("href");
-        if (href && href !== "#") {
+        const href = (el.getAttribute("href") ?? "").trim();
+        if (
+          href &&
+          !href.startsWith("#") &&
+          !href.toLowerCase().startsWith("javascript:")
+        ) {
           applyHrefs.add(href.split("?")[0]);
         }
       }

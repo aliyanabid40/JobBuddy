@@ -11,6 +11,7 @@ interface CreditsWidgetProps {
   used?: number;
   total?: number;
   planName?: string;
+  isUnlimited?: boolean;
 }
 
 interface CreditsResponse {
@@ -18,12 +19,14 @@ interface CreditsResponse {
   remaining: number;
   total: number;
   planName: string;
+  isUnlimited?: boolean;
 }
 
 export function CreditsWidget({
   used = 0,
-  total = 10,
+  total = 5,
   planName = "Free Plan",
+  isUnlimited = false,
 }: CreditsWidgetProps) {
   const { state } = useSidebar();
   const isCollapsed = state === "collapsed";
@@ -31,9 +34,11 @@ export function CreditsWidget({
     remaining: Math.max(0, total - used),
     total,
     planName,
+    isUnlimited,
   }));
-  const percentage =
-    credits.total > 0
+  const percentage = credits.isUnlimited
+    ? 100
+    : credits.total > 0
       ? Math.min(100, Math.round((credits.remaining / credits.total) * 100))
       : 0;
 
@@ -51,6 +56,7 @@ export function CreditsWidget({
             remaining: data.remaining,
             total: data.total,
             planName: data.planName,
+            isUnlimited: Boolean(data.isUnlimited),
           });
         }
       } catch {
@@ -89,7 +95,11 @@ export function CreditsWidget({
         </TooltipTrigger>
         <TooltipContent side="right" align="center" className="border-border bg-popover text-popover-foreground">
           <div className="text-xs">
-            <p className="font-semibold text-popover-foreground">{credits.remaining} / {credits.total} Credits Left</p>
+            <p className="font-semibold text-popover-foreground">
+              {credits.isUnlimited
+                ? "Unlimited usage"
+                : `${credits.remaining} / ${credits.total} Credits Left`}
+            </p>
             <p className="text-[11px] text-muted-foreground">Click to manage billing</p>
           </div>
         </TooltipContent>
@@ -112,9 +122,13 @@ export function CreditsWidget({
       <div className="mb-2.5">
         <div className="flex items-baseline justify-between text-xs">
           <span className="text-sm font-bold text-foreground">
-            {credits.remaining} / {credits.total}
+            {credits.isUnlimited
+              ? "Unlimited usage"
+              : `${credits.remaining} / ${credits.total}`}
           </span>
-          <span className="text-xs text-muted-foreground">Daily applies left</span>
+          {!credits.isUnlimited && (
+            <span className="text-xs text-muted-foreground">Daily applies left</span>
+          )}
         </div>
         <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-progress-track">
           <div

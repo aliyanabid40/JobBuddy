@@ -306,6 +306,56 @@ export async function extractListingCandidates(
         }
       }
 
+      // 3. Fallback: visible "Apply" links inside generic cards/rows/list items
+      if (results.length === 0) {
+        const applyRe = /\bapply(?:\s+now|\s+for\s+this\s+job|\s+to\s+this\s+job)?\b/i;
+        const forbiddenRe =
+          /autofill|apply with (?:linkedin|indeed|google)|save|log\s*in|sign\s*in/i;
+        for (const link of document.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+          const href = (link.getAttribute("href") ?? "").trim();
+          if (
+            !href ||
+            href.startsWith("#") ||
+            href.toLowerCase().startsWith("javascript:")
+          ) {
+            continue;
+          }
+          const linkText = (
+            link.getAttribute("aria-label") ||
+            link.textContent ||
+            ""
+          )
+            .replace(/\s+/g, " ")
+            .trim();
+          if (!linkText || linkText.length > 60) continue;
+          if (!applyRe.test(linkText) || forbiddenRe.test(linkText)) continue;
+
+          const container =
+            link.closest(
+              "tr, li, article, [role='listitem'], [class*='job'], [class*='role'], [class*='position'], [class*='career'], section"
+            ) ?? link.parentElement;
+          if (!container) continue;
+
+          const headingEl = container.querySelector(
+            "h1, h2, h3, h4, h5, [class*='title'], strong"
+          );
+          let title = (headingEl?.textContent ?? "").replace(/\s+/g, " ").trim();
+          if (!title || applyRe.test(title)) {
+            const altLink = Array.from(
+              container.querySelectorAll<HTMLAnchorElement>("a[href]")
+            ).find((a) => {
+              const t = (a.textContent ?? "").replace(/\s+/g, " ").trim();
+              return t.length >= 3 && !applyRe.test(t) && !forbiddenRe.test(t);
+            });
+            if (altLink) {
+              title = (altLink.textContent ?? "").replace(/\s+/g, " ").trim();
+            }
+          }
+          if (!title) continue;
+          addCandidate(title, href);
+        }
+      }
+
       return results.slice(0, 50);
     });
 

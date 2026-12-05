@@ -314,6 +314,21 @@ export async function POST(request: Request, props: RouteParams) {
       }
     );
 
+    const existingMappingKeys = new Set(updatedMappings.map((m) => m.fieldKey));
+    for (const missing of missingFields) {
+      if (existingMappingKeys.has(missing.fieldKey)) continue;
+      const value = answeredValues.get(missing.fieldKey);
+      if (value !== undefined) {
+        updatedMappings.push({
+          ...missing,
+          value,
+          source: "user" as const,
+          status: "filled" as const,
+          missing: false,
+        });
+      }
+    }
+
     const updatedStatusMessage = "Your answers are saved. The AI agent is resuming.";
     const { data: updated, error: updateError } = await supabase
       .from("job_applications")
