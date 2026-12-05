@@ -27,6 +27,8 @@ interface BrowserbaseSessionActionsProps {
   sessionUrl?: string | null;
   active: boolean;
   compact?: boolean;
+  /** Open an interactive Browserbase tab so the user can resolve a CAPTCHA. */
+  humanControl?: boolean;
 }
 
 export function BrowserbaseSessionActions({
@@ -35,6 +37,7 @@ export function BrowserbaseSessionActions({
   sessionUrl,
   active,
   compact = false,
+  humanControl = false,
 }: BrowserbaseSessionActionsProps) {
   const [session, setSession] = React.useState<SessionInfo | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -71,23 +74,42 @@ export function BrowserbaseSessionActions({
   }, [applicationId, sessionId]);
 
   React.useEffect(() => {
+    if (!humanControl || !sessionId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch(
+          `/api/applications/${encodeURIComponent(applicationId)}/session`,
+          { cache: "no-store" }
+        );
+        if (!response.ok || cancelled) return;
+        const body = (await response.json()) as SessionInfo;
+        if (!cancelled) setSession(body);
+      } catch {
+        /* ignore background pre-fetch failures; click handler retries */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [applicationId, humanControl, sessionId]);
+
+  React.useEffect(() => {
     if (!liveOpen || !session?.running) return;
     const timer = window.setInterval(() => void fetchSession(), 8000);
     return () => window.clearInterval(timer);
   }, [fetchSession, liveOpen, session?.running]);
 
   React.useEffect(() => {
-    if (!replayOpen || !videoRef.current || session?.replayExpired) return;
+    if (!replayOpen || !videoRef.current) return;
     let disposed = false;
-    let destroyPlayer: (() => void) | undefined;
 
     void (async () => {
       const video = videoRef.current;
       if (!video) return;
+      setReplayError(null);
       const source = `/api/applications/${encodeURIComponent(applicationId)}/session/replay`;
       try {
-        // The route answers with JSON when the recording cannot be embedded
-        // (expired, or a session that spans several pages).
         const probe = await fetch(source, { cache: "no-store" });
         if (disposed) return;
         if (!probe.ok) {
@@ -97,51 +119,118 @@ export function BrowserbaseSessionActions({
           );
           return;
         }
-
-        const { default: Hls } = await import("hls.js");
+        const body = (await probe.json()) as { ok: boolean; downloadUrl?: string };
         if (disposed) return;
-        if (Hls.isSupported()) {
-          const player = new Hls();
-          player.loadSource(source);
-          player.attachMedia(video);
-          player.on(Hls.Events.ERROR, (_event, data) => {
-            if (data.fatal) setReplayError("This browser replay is unavailable or expired.");
-          });
-          destroyPlayer = () => player.destroy();
-        } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-          video.src = source;
-        } else {
-          setReplayError("This browser does not support HLS video playback.");
+        if (!body.ok || !body.downloadUrl) {
+          setReplayError("The replay video is still being prepared. Please try again.");
+          return;
         }
+        // Signed CDN MP4 URL plays directly without Browserbase sign-in.
+        video.src = body.downloadUrl;
       } catch {
-        setReplayError("The replay player could not be loaded.");
+        if (!disposed) setReplayError("The replay player could not be loaded.");
       }
     })();
 
     return () => {
       disposed = true;
-      destroyPlayer?.();
       if (videoRef.current) videoRef.current.removeAttribute("src");
     };
-  }, [applicationId, replayOpen, session?.replayExpired]);
+  }, [applicationId, replayOpen]);
 
   if (!sessionId && !dashboardReplayUrl) return null;
 
   async function openSession() {
-    const current = await fetchSession();
-    if (!current) return;
-    if (current.running && current.liveUrl) {
-      setLiveOpen(true);
+    if (humanControl && session?.running && session?.liveUrl) {
+      const tab = window.open(session.liveUrl, "_blank", "noopener,noreferrer");
+      if (!tab) {
+        setMessage("Allow pop-ups to open the interactive CAPTCHA browser.");
+      }
+      void fetchSession();
       return;
     }
-    setReplayError(null);
-    setReplayOpen(true);
+
+    // If we already know from the pre-fetch that no live URL is available,
+    // refresh session state without opening a blank about:blank tab.
+    if (humanControl && session && (!session.running || !session.liveUrl)) {
+      const current = await fetchSession();
+      if (current?.running && current?.liveUrl) {
+        const tab = window.open(current.liveUrl, "_blank", "noopener,noreferrer");
+        if (!tab) {
+          setMessage("Allow pop-ups to open the interactive CAPTCHA browser.");
+        }
+        return;
+      }
+      setMessage(
+        current?.running
+          ? "The live browser control link is temporarily unavailable. Refresh and try again."
+          : "The CAPTCHA browser session is no longer active. Restart this application to continue."
+      );
+      return;
+    }
+
+    // Initial session fetch has not completed yet: open the tab synchronously
+    // inside the click handler so pop-up blockers do not suppress it, then
+    // navigate once we have confirmed a live URL is available.
+    const liveTab = humanControl
+      ? window.open("about:blank", "_blank")
+      : null;
+
+    const current = await fetchSession();
+    if (current?.running && current?.liveUrl) {
+      if (liveTab) {
+        liveTab.opener = null;
+        liveTab.location.replace(current.liveUrl);
+      } else if (humanControl) {
+        setMessage("Allow pop-ups to open the interactive CAPTCHA browser.");
+      } else {
+        window.open(current.liveUrl, "_blank", "noopener,noreferrer");
+      }
+      return;
+    }
+
+    // No live URL available: instead of leaving the user staring at a blank
+    // about:blank tab, write a short explanation into it, then try to close
+    // it (script-opened tabs can always be closed by the opener).
+    if (liveTab) {
+      try {
+        const reason = current?.running
+          ? "The live browser control link is temporarily unavailable. Please refresh this page and try again."
+          : "The CAPTCHA browser session is no longer active. Please return to Job Agent and restart this application to continue.";
+        liveTab.document.open();
+        liveTab.document.write(
+          `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Session unavailable</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0a0a0b;color:#f3f4f6;padding:24px}div{max-width:480px;text-align:center}h1{font-size:18px;margin:0 0 8px}p{font-size:14px;line-height:1.5;color:#9ca3af;margin:0}</style></head><body><div><h1>Session unavailable</h1><p>${reason}</p></div></body></html>`
+        );
+        liveTab.document.close();
+      } catch {
+        /* cross-origin or closed tab — fall through to closing it */
+      }
+      try {
+        liveTab.close();
+      } catch {
+        /* ignore — the message above is already shown in the tab */
+      }
+    }
+
+    setMessage(
+      humanControl
+        ? current?.running
+          ? "The live browser control link is temporarily unavailable. Refresh and try again."
+          : "The CAPTCHA browser session is no longer active. Restart this application to continue."
+        : "Session ended"
+    );
   }
+
+  // Determine which single button/link to show:
+  // - If session is running (live): show "Watch live" button
+  // - Otherwise: show "Session ended" (when checked and stopped) + ONE "Session Replay" link opening in a new tab
+  const isLive = session ? session.running : active;
 
   return (
     <>
       <div className="flex w-full min-w-0 flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
-        {sessionId ? (
+        {/* Live button – only while session is actively running */}
+        {sessionId && isLive ? (
           <Button
             type="button"
             variant="outline"
@@ -156,21 +245,34 @@ export function BrowserbaseSessionActions({
               <MonitorPlay className="size-3.5" />
             )}
             <span className="break-words">
-              {session?.running || (!session && active) ? "Watch live" : "View session replay"}
+              {humanControl ? "Open CAPTCHA to solve" : "Watch live"}
             </span>
           </Button>
         ) : null}
 
-        {dashboardReplayUrl ? (
-          <a
-            href={dashboardReplayUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
+        {humanControl && sessionId && !isLive ? (
+          <span role="alert" className="w-full text-xs text-destructive">
+            Session ended: the interactive CAPTCHA browser is no longer active. Start the application again to continue.
+          </span>
+        ) : null}
+
+        {/* In-app session replay button – plays the recorded MP4 without Browserbase sign-in */}
+        {sessionId && !isLive && !humanControl ? (
+          <Button
+            type="button"
+            variant="outline"
+            size={compact ? "sm" : "default"}
+            onClick={() => setReplayOpen(true)}
+            disabled={loading}
+            className="min-w-0 max-w-full rounded-xl"
           >
-            <ExternalLink className="size-3.5" />
-            Browserbase Session Replay
-          </a>
+            {loading ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <MonitorPlay className="size-3.5" />
+            )}
+            <span className="break-words">Session Replay</span>
+          </Button>
         ) : null}
       </div>
 

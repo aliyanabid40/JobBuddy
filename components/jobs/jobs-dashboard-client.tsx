@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useTransition, useMemo, useEffect } from "react";
+import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import type { Job, Platform } from "@/lib/jobs/types";
 import { fetchJobsForUser, refreshJobCache } from "@/features/jobs/actions";
@@ -13,9 +14,13 @@ import {
   JobsErrorState,
 } from "./jobs-skeleton";
 import { JobsSidebar } from "./jobs-sidebar";
-import { Search, ArrowUpDown, Info, Briefcase, Bookmark, CheckSquare, X, Sparkles } from "lucide-react";
+import { Search, ArrowUpDown, Info, Briefcase, Bookmark, CheckSquare, X, Sparkles, Filter, SlidersHorizontal } from "lucide-react";
 import { filterJobsWithFallback } from "@/lib/jobs/query-parser";
+import { sortJobsByMatchScore } from "@/lib/jobs/sort-jobs";
 import { createClient } from "@/lib/supabase/client";
+import { Switch } from "@/components/ui/switch";
+import { MATCH_THRESHOLD } from "@/config/match";
+import type { JobMatchScoreRecord } from "@/lib/jobs/ai-match";
 
 interface JobsDashboardClientProps {
   initialJobs: Job[];
@@ -73,6 +78,13 @@ export function JobsDashboardClient({
   // Selected platforms (default all selected)
   const [selectedPlatforms, setSelectedPlatforms] =
     useState<Platform[]>(ALL_PLATFORMS);
+
+  // Strict mode: ON by default (filters jobs < 60% match)
+  const [strictMode, setStrictMode] = useState<boolean>(true);
+  const [aiMatchMap, setAiMatchMap] = useState<Record<string, JobMatchScoreRecord>>({});
+  const [scoringIds, setScoringIds] = useState<Set<string>>(new Set());
+  const [matchError, setMatchError] = useState<string | null>(null);
+  const scoredAttemptRef = React.useRef<Set<string>>(new Set());
 
   // Main Tavily online search input
   const [searchQuery, setSearchQuery] = useState("");
@@ -165,6 +177,60 @@ export function JobsDashboardClient({
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyKey]);
+
+  // Lazy batched AI match scoring (batches of 8, never all jobs at once)
+  const runLazyMatchScoring = React.useCallback(async (targetIds: string[]) => {
+    const unscored = targetIds.filter(
+      (id) => !scoredAttemptRef.current.has(id)
+    );
+    if (unscored.length === 0) return;
+
+    const BATCH_SIZE = 8;
+    const batch = unscored.slice(0, BATCH_SIZE);
+    batch.forEach((id) => scoredAttemptRef.current.add(id));
+
+    setScoringIds((prev) => {
+      const next = new Set(prev);
+      batch.forEach((id) => next.add(id));
+      return next;
+    });
+    setMatchError(null);
+
+    try {
+      const res = await fetch("/api/jobs/match", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jobIds: batch, strict: strictMode }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Could not refresh AI match scores.");
+      }
+      if (data.scores) {
+        setAiMatchMap((prev) => ({ ...prev, ...data.scores }));
+      }
+    } catch (err) {
+      setMatchError(
+        err instanceof Error ? err.message : "Could not score jobs right now."
+      );
+    } finally {
+      setScoringIds((prev) => {
+        const next = new Set(prev);
+        batch.forEach((id) => next.delete(id));
+        return next;
+      });
+    }
+  }, [strictMode]);
+
+  useEffect(() => {
+    if (jobs.length === 0) return;
+    // Score only visible/current-page jobs (cap first pass to first 24, in batches of 8)
+    const visibleIds = jobs
+      .filter((j) => activeTab !== "all" || selectedPlatforms.includes(j.platform))
+      .slice(0, 24)
+      .map((j) => j.id);
+    void runLazyMatchScoring(visibleIds);
+  }, [jobs, activeTab, selectedPlatforms, aiMatchMap, runLazyMatchScoring]);
 
   // Load user applications once & subscribe to live Realtime updates (Part 5)
   useEffect(() => {
@@ -308,8 +374,8 @@ export function JobsDashboardClient({
     return jobs.filter((j) => j.applied_status === "applied").length;
   }, [jobs]);
 
-  // Filter pipeline: Tab filter -> Platform filter -> Online search query -> Compact debounced header search
-  const { filteredJobs, activeFallbackNotice } = useMemo(() => {
+  // Filter pipeline: Tab filter -> Platform filter -> Online search query -> Strict mode (60%+)
+  const { filteredJobs, activeFallbackNotice, hiddenCount } = useMemo(() => {
     // 1. Tab filter
     let tabJobs = jobs;
     if (activeTab === "saved") {
@@ -352,16 +418,30 @@ export function JobsDashboardClient({
       noticeMessage = result.isFallback ? result.fallbackMessage ?? null : null;
     }
 
-    // 4. Compact client-side debounced search input (title, company, location, skills)
+    // 4. Strict mode filter (only in "all" view)
+    let hiddenBelowThreshold = 0;
+    if (activeTab === "all" && strictMode) {
+      const strong = platformJobs.filter((job) => {
+        const score = aiMatchMap[job.id]?.score ?? job.match_score ?? 0;
+        return score >= MATCH_THRESHOLD;
+      });
+      hiddenBelowThreshold = platformJobs.length - strong.length;
+      platformJobs = strong;
+    }
+
     return {
-      filteredJobs: platformJobs,
+      filteredJobs: sortJobsByMatchScore(platformJobs, aiMatchMap),
       activeFallbackNotice: noticeMessage,
+      hiddenCount: hiddenBelowThreshold,
     };
   }, [
     jobs,
     selectedPlatforms,
     searchQuery,
     activeTab,
+    strictMode,
+    applicationsMap,
+    aiMatchMap,
   ]);
 
   // Empty state messages per tab
@@ -418,8 +498,8 @@ export function JobsDashboardClient({
                 tab.id === "saved"
                   ? savedJobsCount
                   : tab.id === "applied"
-                  ? appliedJobsCount
-                  : jobs.length;
+                    ? appliedJobsCount
+                    : jobs.length;
               return (
                 <button
                   key={tab.id}
@@ -428,20 +508,18 @@ export function JobsDashboardClient({
                   aria-selected={isActive}
                   type="button"
                   onClick={() => setTab(tab.id)}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 ${
-                    isActive
-                      ? "tab-active"
-                      : "tab-hover text-muted-foreground"
-                  }`}
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 ${isActive
+                    ? "tab-active"
+                    : "tab-hover text-muted-foreground"
+                    }`}
                 >
                   {tab.icon}
                   <span>{tab.label}</span>
                   <span
-                    className={`ml-0.5 text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full ${
-                      isActive
-                        ? "bg-accent-soft text-accent-text"
-                        : "bg-muted-foreground/20 text-muted-foreground"
-                    }`}
+                    className={`ml-0.5 text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full ${isActive
+                      ? "bg-accent-soft text-accent-text"
+                      : "bg-muted-foreground/20 text-muted-foreground"
+                      }`}
                   >
                     {count}
                   </span>
@@ -467,7 +545,10 @@ export function JobsDashboardClient({
               type="text"
               placeholder="Search by role (e.g. ML Engineer) or company... Press Enter to fetch"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                if (fallbackNotice) setFallbackNotice(null);
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && searchQuery.trim().length > 0) {
                   handleRefreshJobs(searchQuery.trim());
@@ -489,32 +570,75 @@ export function JobsDashboardClient({
 
           {/* Top Job Matches List Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base font-bold text-foreground tracking-tight">
                 {activeTab === "saved"
                   ? "Saved Jobs"
                   : activeTab === "applied"
-                  ? "Applied Jobs"
-                  : "Top Job Matches"}
+                    ? "Applied Jobs"
+                    : "Top Job Matches"}
               </h2>
               <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-accent-soft text-accent-text border border-accent-border">
                 {filteredJobs.length} roles
               </span>
+              {activeTab === "all" && strictMode && hiddenCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-muted text-muted-foreground border border-border">
+                  {hiddenCount} {hiddenCount === 1 ? "job" : "jobs"} hidden below {MATCH_THRESHOLD}%
+                </span>
+              )}
             </div>
 
             {activeTab === "all" && (
-              <div className="hidden md:flex items-center gap-1.5 text-xs text-muted-foreground flex-shrink-0">
-                <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground" />
-                <span>Ranked by match score</span>
+              <div className="flex items-center gap-4 flex-shrink-0">
+                <label
+                  htmlFor="strict-match-toggle"
+                  className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none"
+                >
+                  <Switch
+                    id="strict-match-toggle"
+                    size="sm"
+                    checked={strictMode}
+                    onCheckedChange={(checked) => setStrictMode(Boolean(checked))}
+                  />
+                  <span>Strict mode ({MATCH_THRESHOLD}%+ only)</span>
+                </label>
+
+                <div className="hidden md:flex items-center gap-1.5 text-xs text-muted-foreground flex-shrink-0">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground" />
+                  <span>Ranked by match score</span>
+                </div>
               </div>
             )}
           </div>
 
-          {/* Location fallback notice banner */}
-          {(activeFallbackNotice || fallbackNotice) && (
+          {/* Location fallback notice banner — only meaningful while an active
+              search query is present (a location was parsed from it). Without
+              a query the fallback notice from a previous refresh is stale. */}
+          {searchQuery.trim() && (activeFallbackNotice || fallbackNotice) && (
             <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-warning-soft border border-warning-border text-xs text-warning shadow-2xs">
               <Info className="w-4 h-4 text-warning flex-shrink-0" />
               <span>{activeFallbackNotice || fallbackNotice}</span>
+            </div>
+          )}
+
+          {/* Non-blocking AI Match Error notice with Retry */}
+          {matchError && (
+            <div className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-warning-soft border border-warning-border text-xs text-warning shadow-2xs">
+              <div className="flex items-center gap-2">
+                <Info className="w-4 h-4 text-warning flex-shrink-0" />
+                <span>{matchError} (Showing estimated match scores)</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  scoredAttemptRef.current.clear();
+                  setMatchError(null);
+                  void runLazyMatchScoring(jobs.slice(0, 24).map((j) => j.id));
+                }}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-card border border-border text-foreground hover:bg-muted cursor-pointer"
+              >
+                Retry
+              </button>
             </div>
           )}
 
@@ -530,17 +654,46 @@ export function JobsDashboardClient({
             ) : filteredJobs.length === 0 ? (
               /* Per-tab empty state */
               activeTab === "all" ? (
-                <JobsEmptyState
-                  searchQuery={searchQuery.trim()}
-                  onSearchOnline={() =>
-                    handleRefreshJobs(searchQuery.trim())
-                  }
-                  onResetFilters={() => {
-                    setSelectedPlatforms(ALL_PLATFORMS);
-                    setSearchQuery("");
-                    setFallbackNotice(null);
-                  }}
-                />
+                strictMode && hiddenCount > 0 ? (
+                  <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center flex flex-col items-center justify-center space-y-3 shadow-2xs">
+                    <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center text-muted-foreground">
+                      <SlidersHorizontal className="w-6 h-6" />
+                    </div>
+                    <h3 className="text-base font-semibold text-foreground">
+                      No strong matches found
+                    </h3>
+                    <p className="text-xs text-muted-foreground max-w-sm">
+                      No strong matches found. Turn off strict mode or update your profile.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setStrictMode(false)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-all bg-accent text-accent-foreground hover:bg-accent-hover shadow-2xs"
+                      >
+                        Turn off strict mode ({hiddenCount} hidden)
+                      </button>
+                      <Link
+                        href="/dashboard/profile"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all bg-accent-soft text-accent-text border border-accent-border hover:bg-accent-hover hover:text-accent-foreground"
+                      >
+                        Update profile
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
+                  <JobsEmptyState
+                    searchQuery={searchQuery.trim()}
+                    onSearchOnline={() =>
+                      handleRefreshJobs(searchQuery.trim())
+                    }
+                    onResetFilters={() => {
+                      setSelectedPlatforms(ALL_PLATFORMS);
+                      setSearchQuery("");
+                      setFallbackNotice(null);
+                    }}
+                  />
+                )
               ) : (
                 <div className="flex flex-col items-center justify-center py-16 text-center rounded-2xl border border-dashed border-border bg-muted">
                   <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-3 bg-card">
@@ -572,6 +725,8 @@ export function JobsDashboardClient({
                   job={job}
                   application={applicationsMap[job.id]}
                   onSaveToggled={handleSaveToggled}
+                  isScoring={scoringIds.has(job.id)}
+                  aiMatchScore={aiMatchMap[job.id] ?? null}
                 />
               ))
             )}

@@ -1,14 +1,15 @@
 import "@testing-library/jest-dom";
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BrowserbaseSessionActions } from "@/components/applications/browserbase-session-actions";
 
 /**
- * Phase 1 — the Application Tracking page must always expose a clickable
- * Browserbase session replay link once a run has a session.
+ * Phase 1 — the Application Tracking page must expose a Browserbase session
+ * replay action once a run has a session, and CAPTCHA humanControl must not
+ * leave a blank about:blank tab when no live URL is available.
  */
-describe("Phase 1 — Browserbase session replay link", () => {
-  it("renders a playable link from the stored session URL", () => {
+describe("Phase 1 — Browserbase session replay & CAPTCHA live actions", () => {
+  it("renders a Session Replay button from the stored session URL", () => {
     render(
       <BrowserbaseSessionActions
         applicationId="app-1"
@@ -19,12 +20,12 @@ describe("Phase 1 — Browserbase session replay link", () => {
       />
     );
 
-    const link = screen.getByRole("link", { name: /Browserbase Session Replay/i });
-    expect(link).toHaveAttribute("href", "https://www.browserbase.com/sessions/sess-1");
-    expect(link).toHaveAttribute("target", "_blank");
+    expect(
+      screen.getByRole("button", { name: /Session Replay/i })
+    ).toBeInTheDocument();
   });
 
-  it("falls back to the session id when no URL was stored", () => {
+  it("renders Session Replay when only sessionId is stored", () => {
     render(
       <BrowserbaseSessionActions
         applicationId="app-2"
@@ -36,8 +37,8 @@ describe("Phase 1 — Browserbase session replay link", () => {
     );
 
     expect(
-      screen.getByRole("link", { name: /Browserbase Session Replay/i })
-    ).toHaveAttribute("href", "https://www.browserbase.com/sessions/sess-2");
+      screen.getByRole("button", { name: /Session Replay/i })
+    ).toBeInTheDocument();
   });
 
   it("renders nothing when the run never started a browser session", () => {
@@ -52,5 +53,144 @@ describe("Phase 1 — Browserbase session replay link", () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("shows 'Session ended' and Session Replay when Watch live hits a stale/ended session", async () => {
+    const originalFetch = global.fetch;
+    const originalOpen = window.open;
+    const openSpy = jest.fn();
+    window.open = openSpy;
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        sessionId: "sess-stale",
+        status: "COMPLETED",
+        running: false,
+        liveUrl: null,
+        replayUrl: "https://www.browserbase.com/sessions/sess-stale",
+      }),
+    })) as unknown as typeof fetch;
+
+    try {
+      render(
+        <BrowserbaseSessionActions
+          applicationId="app-stale"
+          sessionId="sess-stale"
+          sessionUrl="https://www.browserbase.com/sessions/sess-stale"
+          active
+          compact
+        />
+      );
+
+      const watchBtn = screen.getByRole("button", { name: /Watch live/i });
+      fireEvent.click(watchBtn);
+
+      await waitFor(() => {
+        expect(screen.getByRole("status")).toHaveTextContent(/Session ended/i);
+      });
+      expect(screen.getByRole("button", { name: /Session Replay/i })).toBeInTheDocument();
+      expect(openSpy).not.toHaveBeenCalled();
+    } finally {
+      global.fetch = originalFetch;
+      window.open = originalOpen;
+    }
+  });
+
+  it("does not open about:blank when humanControl liveUrl is unavailable after pre-fetch", async () => {
+    const originalFetch = global.fetch;
+    const originalOpen = window.open;
+    const openSpy = jest.fn();
+    window.open = openSpy;
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        sessionId: "sess-no-live",
+        status: "RUNNING",
+        running: true,
+        liveUrl: null,
+        replayUrl: "https://www.browserbase.com/sessions/sess-no-live",
+      }),
+    })) as unknown as typeof fetch;
+
+    try {
+      render(
+        <BrowserbaseSessionActions
+          applicationId="app-no-live"
+          sessionId="sess-no-live"
+          active
+          compact
+          humanControl
+        />
+      );
+
+      const captchaBtn = await screen.findByRole("button", {
+        name: /Open CAPTCHA to solve/i,
+      });
+      await waitFor(() => {
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+      });
+
+      fireEvent.click(captchaBtn);
+
+      await waitFor(() => {
+        expect(screen.getByRole("status")).toHaveTextContent(
+          /live browser control link is temporarily unavailable/i
+        );
+      });
+      expect(openSpy).not.toHaveBeenCalled();
+    } finally {
+      global.fetch = originalFetch;
+      window.open = originalOpen;
+    }
+  });
+
+  it("opens liveUrl directly without about:blank when humanControl session already has liveUrl", async () => {
+    const originalFetch = global.fetch;
+    const originalOpen = window.open;
+    const openSpy = jest.fn(() => ({} as Window));
+    window.open = openSpy;
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        sessionId: "sess-live",
+        status: "RUNNING",
+        running: true,
+        liveUrl: "https://www.browserbase.com/devtools/sess-live",
+        replayUrl: "https://www.browserbase.com/sessions/sess-live",
+      }),
+    })) as unknown as typeof fetch;
+
+    try {
+      render(
+        <BrowserbaseSessionActions
+          applicationId="app-live"
+          sessionId="sess-live"
+          active
+          compact
+          humanControl
+        />
+      );
+
+      const captchaBtn = await screen.findByRole("button", {
+        name: /Open CAPTCHA to solve/i,
+      });
+      await waitFor(() => {
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+      });
+
+      fireEvent.click(captchaBtn);
+
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://www.browserbase.com/devtools/sess-live",
+        "_blank",
+        "noopener,noreferrer"
+      );
+    } finally {
+      global.fetch = originalFetch;
+      window.open = originalOpen;
+    }
   });
 });
