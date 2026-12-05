@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { DAILY_APPLY_LIMITS, getPlanId } from "@/lib/applications/plans";
+import {
+  DAILY_APPLY_LIMITS,
+  SUBSCRIPTION_PLANS,
+  isUnlimitedPlan,
+} from "@/lib/applications/plans";
+import { resolveEffectivePlan } from "@/lib/stripe/client";
 
 export async function GET() {
   try {
@@ -21,7 +26,7 @@ export async function GET() {
     const [subscription, usage] = await Promise.all([
       supabase
         .from("subscriptions")
-        .select("plan")
+        .select("plan, status")
         .eq("user_id", user.id)
         .maybeSingle(),
       supabase
@@ -39,16 +44,22 @@ export async function GET() {
       );
     }
 
-    const plan = getPlanId(subscription.data?.plan);
+    const plan = resolveEffectivePlan(
+      subscription.data?.plan,
+      subscription.data?.status
+    );
     const total = DAILY_APPLY_LIMITS[plan];
     const used = Math.max(0, usage.data?.count ?? 0);
+    const unlimited = isUnlimitedPlan(plan);
 
     return NextResponse.json({
       ok: true,
+      planId: plan,
+      isUnlimited: unlimited,
       used,
       total,
-      remaining: Math.max(0, total - used),
-      planName: `${plan[0].toUpperCase()}${plan.slice(1)} Plan`,
+      remaining: unlimited ? total : Math.max(0, total - used),
+      planName: `${SUBSCRIPTION_PLANS[plan].name} Plan`,
     });
   } catch {
     return NextResponse.json(

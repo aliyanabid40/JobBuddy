@@ -17,7 +17,11 @@ import {
   refundApplicationCredit,
   reserveApplicationCredit,
 } from "@/lib/applications/credits";
-import { DAILY_APPLY_LIMITS, getPlanId } from "@/lib/applications/plans";
+import {
+  DAILY_APPLY_LIMITS,
+  getDailyLimitUpgradeMessage,
+} from "@/lib/applications/plans";
+import { resolveEffectivePlan } from "@/lib/stripe/client";
 import {
   ApplicationDetectEvent,
   ApplicationDetectEventSchema,
@@ -280,7 +284,7 @@ export async function POST(request: Request) {
     // Plan & Daily Apply Limits
     const subscriptionRes = await supabase
       .from("subscriptions")
-      .select("plan")
+      .select("plan, status")
       .eq("user_id", user.id)
       .maybeSingle();
 
@@ -293,7 +297,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const plan = getPlanId(subscriptionRes.data?.plan);
+    const plan = resolveEffectivePlan(
+      subscriptionRes.data?.plan,
+      subscriptionRes.data?.status
+    );
     const limit = DAILY_APPLY_LIMITS[plan];
     const usageDate = new Date().toISOString().slice(0, 10);
 
@@ -364,7 +371,7 @@ export async function POST(request: Request) {
       applicationId = null;
       return applicationErrorResponse(
         "NO_CREDITS",
-        `You've used today's automatic applications for the ${plan} plan.`,
+        getDailyLimitUpgradeMessage(plan),
         402
       );
     }
