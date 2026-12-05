@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
-import { calculateProfileCompleteness } from "@/features/resume/completeness";
+import { calculateDetailedCompleteness } from "@/lib/profile/completeness";
 import { fetchJobsForUser } from "@/features/jobs/actions";
 import { JobsDashboardClient } from "@/components/jobs/jobs-dashboard-client";
 import { JobsLoadingSkeleton } from "@/components/jobs/jobs-skeleton";
@@ -38,7 +38,7 @@ export default async function JobsPage() {
       supabase.from("certifications").select("*").eq("user_id", user.id),
     ]);
 
-  const completenessScore = calculateProfileCompleteness({
+  const completeness = calculateDetailedCompleteness({
     profile: profileRes.data ?? undefined,
     skills: skillsRes.data ?? [],
     experiences: expRes.data ?? [],
@@ -46,6 +46,13 @@ export default async function JobsPage() {
     projects: projRes.data ?? [],
     certifications: certRes.data ?? [],
   });
+
+  // Profile Gating: redirect to profile if any required field is missing
+  if (!completeness.isComplete) {
+    redirect("/dashboard/profile");
+  }
+
+  const completenessScore = completeness.overall;
 
   const userName =
     profileRes.data?.full_name ||

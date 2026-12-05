@@ -36,25 +36,24 @@ export function JobsSidebar({
   const radius = 34;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference - (completenessScore / 100) * circumference;
-  // Ring fill uses the readable lime token (--accent-lime); the brighter brand
-  // accent token reference is #ACF417 (--color-neon-lime).
+  // Ring fill uses the brand lime token (--accent), identical in both themes.
   const color =
     completenessScore >= 80
-      ? "var(--accent-lime)"
+      ? "var(--accent)"
       : completenessScore >= 50
-      ? "#f59e0b"
-      : "#ef4444";
+      ? "var(--warning)"
+      : "var(--error)";
 
   return (
     <aside className="space-y-5 w-full">
       {/* ── 1. Profile Completeness Widget ── */}
-      <div className="rounded-2xl p-5 space-y-4 bg-white border border-zinc-200 shadow-2xs">
+      <div className="rounded-2xl p-5 space-y-4 bg-card border border-border">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Profile Completeness
             </h3>
-            <p className="text-[11px] text-zinc-400 mt-0.5">
+            <p className="text-[11px] text-muted-foreground mt-0.5">
               Affects job match accuracy
             </p>
           </div>
@@ -75,7 +74,7 @@ export function JobsSidebar({
                 cy={36}
                 r={radius}
                 fill="none"
-                stroke="#f4f4f5"
+                stroke="var(--progress-track)"
                 strokeWidth={5}
               />
               <circle
@@ -94,7 +93,7 @@ export function JobsSidebar({
               />
             </svg>
             <span
-              className="absolute text-sm font-bold tabular-nums text-zinc-900"
+              className="absolute text-sm font-bold tabular-nums text-foreground"
             >
               {completenessScore}%
             </span>
@@ -102,7 +101,7 @@ export function JobsSidebar({
         </div>
 
         {/* Breakdown sub-bars */}
-        <div className="space-y-2 pt-1 border-t border-zinc-100">
+        <div className="space-y-2 pt-1 border-t border-border">
           {[
             { label: "Profile & Role", pct: Math.min(completenessScore + 10, 100) },
             { label: "Skills & Tech", pct: completenessScore },
@@ -110,18 +109,18 @@ export function JobsSidebar({
             { label: "Education", pct: Math.max(completenessScore - 5, 0) },
           ].map((item) => (
             <div key={item.label} className="space-y-1">
-              <div className="flex justify-between text-[10px] text-zinc-500">
+              <div className="flex justify-between text-[10px] text-muted-foreground">
                 <span>{item.label}</span>
-                <span className="tabular-nums font-medium text-zinc-700">
+                <span className="tabular-nums font-medium text-foreground">
                   {item.pct}%
                 </span>
               </div>
-              <div className="h-1 rounded-full bg-zinc-100 overflow-hidden">
+              <div className="h-1 rounded-full bg-progress-track overflow-hidden">
                 <div
                   className="h-full rounded-full"
                   style={{
                     width: `${item.pct}%`,
-                    backgroundColor: "var(--accent-lime)",
+                    backgroundColor: "var(--accent)",
                   }}
                 />
               </div>
@@ -132,7 +131,7 @@ export function JobsSidebar({
         <Link
           href={ROUTES.profile}
           prefetch={false}
-          className="flex items-center justify-center gap-1.5 w-full py-2 rounded-xl text-xs font-semibold text-center transition-all duration-200 cursor-pointer bg-[#f7fee7] border border-[#d9f99d] text-[#65a30d] hover:bg-[#ecfccb]"
+          className="flex items-center justify-center gap-1.5 w-full py-2 rounded-xl text-xs font-semibold text-center transition-all duration-200 cursor-pointer bg-accent-soft border border-accent-border text-accent-text hover:bg-accent-hover hover:text-accent-foreground"
         >
           <span>Enhance Profile</span>
           <ArrowUpRight className="w-3.5 h-3.5" />
@@ -140,27 +139,30 @@ export function JobsSidebar({
       </div>
 
       {/* ── 2. Recent Activity Widget ── */}
-      <div className="rounded-2xl p-5 space-y-4 bg-white border border-zinc-200 shadow-2xs">
+      <div className="rounded-2xl p-5 space-y-4 bg-card border border-border">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Recent Activity
           </h3>
-          <span className="text-[10px] text-zinc-400">Live feed</span>
+          <span className="text-[10px] text-muted-foreground">Live feed</span>
         </div>
 
         <div className="space-y-3">
           {/* Feed item: jobs cache */}
           <div className="flex items-start gap-3">
-            <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 bg-[#f7fee7] text-[#65a30d]">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 bg-accent-soft text-accent-text">
               <Clock className="w-3.5 h-3.5" />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs text-zinc-800 leading-snug font-medium">
+              <p className="text-xs text-foreground leading-snug font-medium">
                 {totalJobsCount > 0
                   ? `${totalJobsCount} jobs synced from platforms`
                   : "Jobs cache ready"}
               </p>
-              <span className="text-[10px] text-zinc-400">
+              <span
+                className="text-[10px] text-muted-foreground"
+                suppressHydrationWarning
+              >
                 {formatRelativeTime(lastFetchedAt)}
               </span>
             </div>
@@ -168,29 +170,29 @@ export function JobsSidebar({
 
           {/* Feed item: saved jobs */}
           <div className="flex items-start gap-3">
-            <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 bg-blue-50 text-blue-600">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 bg-muted text-muted-foreground">
               <Bookmark className="w-3.5 h-3.5" />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs text-zinc-800 leading-snug font-medium">
+              <p className="text-xs text-foreground leading-snug font-medium">
                 {savedJobsCount > 0
                   ? `${savedJobsCount} positions saved to list`
                   : "Bookmark jobs to track them"}
               </p>
-              <span className="text-[10px] text-zinc-400">Profile sync</span>
+              <span className="text-[10px] text-muted-foreground">Profile sync</span>
             </div>
           </div>
 
           {/* Feed item: AI Agent */}
           <div className="flex items-start gap-3">
-            <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 bg-purple-50 text-purple-600">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 bg-muted text-muted-foreground">
               <Sparkles className="w-3.5 h-3.5" />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs text-zinc-800 leading-snug font-medium">
+              <p className="text-xs text-foreground leading-snug font-medium">
                 AI Auto-Fill & Submission engine
               </p>
-              <span className="text-[10px] text-zinc-400">
+              <span className="text-[10px] text-muted-foreground">
                 Phase 6 integration
               </span>
             </div>

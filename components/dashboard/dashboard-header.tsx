@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Separator } from "@/components/ui/separator";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { createClient } from "@/lib/supabase/client";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Logout01Icon } from "@hugeicons/core-free-icons";
@@ -81,13 +82,13 @@ export function DashboardHeader({ user: _user }: DashboardHeaderProps) {
   };
 
   return (
-    <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-4 text-zinc-900 md:px-6">
+    <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between border-b border-border bg-card px-4 text-foreground md:px-6">
       {/* Left: Sidebar Trigger & Page Title */}
       <div className="flex items-center gap-3.5">
-        <SidebarTrigger className="size-8 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900" />
-        <Separator orientation="vertical" className="h-5 bg-zinc-200" />
+        <SidebarTrigger className="size-8 text-muted-foreground hover:bg-muted hover:text-foreground" />
+        <Separator orientation="vertical" className="h-5 bg-border" />
         <div>
-          <h1 className="text-base font-bold tracking-tight text-zinc-900 md:text-lg">
+          <h1 className="text-base font-bold tracking-tight text-foreground md:text-lg">
             {currentRoute.title}
           </h1>
         </div>
@@ -95,6 +96,7 @@ export function DashboardHeader({ user: _user }: DashboardHeaderProps) {
 
       {/* Right: Sign Out only — no AI pill, no avatar */}
       <div className="flex items-center gap-3">
+        <ThemeToggle />
         <button
           id="header-sign-out-btn"
           type="button"
@@ -102,11 +104,11 @@ export function DashboardHeader({ user: _user }: DashboardHeaderProps) {
           disabled={isSigningOut}
           aria-label="Sign out"
           title="Sign out"
-          className="flex items-center gap-1.5 px-2 py-1 text-sm font-medium text-zinc-600 hover:text-zinc-950 transition-colors disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          className="flex items-center gap-1.5 px-2 py-1 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
         >
           {isSigningOut ? (
             <svg
-              className="size-4 animate-spin text-zinc-500"
+              className="size-4 animate-spin text-muted-foreground"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"

@@ -16,7 +16,9 @@ export async function middleware(request: NextRequest) {
   const isProtectedRoute = protectedRoutes.some(route => pathname.startsWith(route));
 
   // Auth pages that should bounce an already-signed-in user to the dashboard.
-  const authPages = ["/login", "/signup", "/forgot-password", "/check-email"];
+  // /forgot-password and /reset-password are intentionally omitted so users can
+  // initiate or complete a password recovery flow even if a session cookie exists.
+  const authPages = ["/login", "/signup"];
   const isAuthPage = authPages.includes(pathname);
 
   // Public routes (marketing, docs, etc.) need neither a session nor a refresh.
@@ -66,6 +68,48 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(redirectUrl);
   }
 
+  // Profile completeness gating:
+  // Redirect from /dashboard, /dashboard/jobs and /jobs to /dashboard/profile if required fields are missing.
+  // /dashboard/resume, /dashboard/profile, and public routes stay accessible.
+  const gatedPaths = ["/dashboard", "/dashboard/", "/dashboard/jobs", "/dashboard/jobs/", "/jobs", "/jobs/"];
+  const isGatedPath = gatedPaths.includes(pathname);
+
+  if (isGatedPath && user) {
+    const [profileRes, skillsRes, expRes, eduRes, certRes] = await Promise.all([
+      supabase.from("profiles").select("full_name, email, phone, location, summary").eq("id", user.id).maybeSingle(),
+      supabase.from("skills").select("name").eq("user_id", user.id).limit(1),
+      supabase.from("experiences").select("company, title, start_date").eq("user_id", user.id).limit(1),
+      supabase.from("educations").select("institution, degree").eq("user_id", user.id).limit(1),
+      supabase.from("certifications").select("name, issuer, issue_date, credential_url").eq("user_id", user.id),
+    ]);
+
+    const p = profileRes.data;
+    const hasPersonal = Boolean(p?.full_name?.trim() && p?.email?.trim() && p?.phone?.trim() && p?.location?.trim());
+    const hasSummary = Boolean(p?.summary?.trim() && p.summary.trim().length > 0);
+    const hasSkills = Boolean(skillsRes.data && skillsRes.data.length > 0 && skillsRes.data[0].name?.trim());
+    const hasExp = Boolean(expRes.data && expRes.data.length > 0 && expRes.data[0].company?.trim() && expRes.data[0].title?.trim() && expRes.data[0].start_date?.trim());
+    const hasEdu = Boolean(eduRes.data && eduRes.data.length > 0 && eduRes.data[0].institution?.trim() && eduRes.data[0].degree?.trim());
+
+    let certsValid = true;
+    if (certRes.data && certRes.data.length > 0) {
+      certsValid = certRes.data.every((c) => {
+        if (!c.name?.trim() || !c.issuer?.trim() || !c.issue_date?.trim() || !c.credential_url?.trim()) return false;
+        try {
+          const u = new URL(c.credential_url.trim());
+          return u.protocol === "http:" || u.protocol === "https:";
+        } catch {
+          return false;
+        }
+      });
+    }
+
+    if (!hasPersonal || !hasSummary || !hasSkills || !hasExp || !hasEdu || !certsValid) {
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = "/dashboard/profile";
+      return NextResponse.redirect(redirectUrl);
+    }
+  }
+
   return supabaseResponse;
 }
 
@@ -76,8 +120,9 @@ export const config = {
      * - _next/static (static files)
      * - _next/image  (image optimisation)
      * - favicon.ico  (browser icon)
+     * - api/inngest  (Inngest Cloud / dev server must reach it unauthenticated)
      * - public assets (svg, png, jpg …)
      */
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|api/inngest|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

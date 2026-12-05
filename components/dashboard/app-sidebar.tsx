@@ -22,12 +22,13 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { ROUTES } from "@/lib/routes";
 import {
   Briefcase01Icon,
+  Bookmark01Icon,
   File01Icon,
   UserIcon,
   TaskDone01Icon,
   CreditCardIcon,
-  Settings01Icon,
   DashboardCircleIcon,
+  AiChat02Icon,
 } from "@hugeicons/core-free-icons";
 
 const navigationItems = [
@@ -41,6 +42,12 @@ const navigationItems = [
     title: "Jobs",
     url: ROUTES.jobs,
     icon: Briefcase01Icon,
+    exact: false,
+  },
+  {
+    title: "Saved Jobs",
+    url: ROUTES.savedJobs,
+    icon: Bookmark01Icon,
     exact: false,
   },
   {
@@ -61,6 +68,12 @@ const navigationItems = [
     icon: TaskDone01Icon,
     exact: false,
   },
+  {
+    title: "Mock Interview",
+    url: ROUTES.interview,
+    icon: AiChat02Icon,
+    exact: false,
+  },
 ];
 
 interface AppSidebarProps {
@@ -79,17 +92,17 @@ export function AppSidebar({ user }: AppSidebarProps) {
   return (
     <Sidebar
       collapsible="icon"
-      className="border-r border-zinc-200 bg-white text-zinc-900"
+      className="border-r border-border bg-sidebar text-sidebar-foreground"
     >
       {/* ── Top Header: Brand Logo & App Name ───────────────────────────── */}
-      <SidebarHeader className="border-b border-zinc-200 p-3.5 bg-white">
+      <SidebarHeader className="border-b border-border p-3.5 bg-sidebar">
         <div className="flex items-center justify-between gap-2.5">
           <Link
             href="/dashboard"
             className="flex items-center gap-3 overflow-hidden transition-opacity hover:opacity-90"
           >
             {/* Logo mark with clean container */}
-            <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm">
+            <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-card shadow-sm">
               <Image
                 src="/jobbuddy-logo.png"
                 alt="JobBuddy AI Logo"
@@ -103,14 +116,14 @@ export function AppSidebar({ user }: AppSidebarProps) {
             {/* Brand text */}
             <div className="flex flex-col text-left leading-tight group-data-[collapsible=icon]:hidden">
               <div className="flex items-center gap-2">
-                <span className="text-lg font-bold tracking-tight text-zinc-900">
+                <span className="text-lg font-bold tracking-tight text-foreground">
                   JobBuddy
                 </span>
-                <span className="rounded bg-[#65a30d] px-1.5 py-0.5 text-[10px] font-extrabold tracking-wide text-white">
+                <span className="rounded bg-accent-strong px-1.5 py-0.5 text-[10px] font-extrabold tracking-wide text-accent-foreground">
                   AI
                 </span>
               </div>
-              <span className="text-xs text-zinc-500 leading-normal break-words">
+              <span className="text-xs text-muted-foreground leading-normal break-words">
                 AI Job Application Agent
               </span>
             </div>
@@ -118,13 +131,13 @@ export function AppSidebar({ user }: AppSidebarProps) {
 
           {/* Quick toggle trigger on desktop when expanded */}
           <div className="hidden group-data-[collapsible=icon]:hidden md:block">
-            <SidebarTrigger className="size-8 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900" />
+            <SidebarTrigger className="size-8 text-muted-foreground hover:bg-muted hover:text-foreground" />
           </div>
         </div>
       </SidebarHeader>
 
       {/* ── Main Navigation Content ──────────────────────────────────────── */}
-      <SidebarContent className="px-3 py-4 bg-white">
+      <SidebarContent className="px-3 py-4 bg-sidebar">
         <SidebarGroup className="p-0">
           <SidebarGroupContent>
             <SidebarMenu className="gap-2.5">
@@ -139,8 +152,8 @@ export function AppSidebar({ user }: AppSidebarProps) {
                       render={<Link href={item.url} />}
                       className={
                         isActive
-                          ? "h-11 border-l-[3px] border-[var(--accent-text)] bg-[var(--accent-soft)] px-3 text-sm font-semibold text-zinc-950"
-                          : "h-11 px-3 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950"
+                          ? "h-11 border-l-[3px] border-[var(--accent-text)] bg-[var(--accent-soft)] px-3 text-sm font-semibold text-foreground"
+                          : "h-11 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                       }
                       tooltip={item.title}
                       isActive={isActive}
@@ -151,7 +164,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
                         className={
                           isActive
                             ? "size-5 shrink-0 text-[var(--accent-text)]"
-                            : "size-5 shrink-0 text-zinc-500 group-hover:text-zinc-950"
+                            : "size-5 shrink-0 text-muted-foreground group-hover:text-foreground"
                         }
                         strokeWidth={2}
                       />
@@ -166,7 +179,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
       </SidebarContent>
 
       {/* ── Bottom Footer Section ────────────────────────────────────────── */}
-      <SidebarFooter className="border-t border-zinc-200 p-3 bg-white">
+      <SidebarFooter className="border-t border-border p-3 bg-sidebar">
         <SidebarGroup className="p-0">
           <SidebarGroupContent>
             <SidebarMenu className="gap-2">
@@ -176,8 +189,8 @@ export function AppSidebar({ user }: AppSidebarProps) {
                   render={<Link href={ROUTES.billing} />}
                   className={
                     pathname.startsWith(ROUTES.billing)
-                      ? "h-10 border-l-[3px] border-[var(--accent-text)] bg-[var(--accent-soft)] px-3 text-sm font-semibold text-zinc-950"
-                      : "h-10 px-3 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950"
+                      ? "h-10 border-l-[3px] border-[var(--accent-text)] bg-[var(--accent-soft)] px-3 text-sm font-semibold text-foreground"
+                      : "h-10 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   }
                   tooltip="Billing / Credits"
                   isActive={pathname.startsWith(ROUTES.billing)}
@@ -187,36 +200,11 @@ export function AppSidebar({ user }: AppSidebarProps) {
                     className={
                       pathname.startsWith(ROUTES.billing)
                         ? "size-5 shrink-0 text-[var(--accent-text)]"
-                        : "size-5 shrink-0 text-zinc-500"
+                        : "size-5 shrink-0 text-muted-foreground"
                     }
                     strokeWidth={2}
                   />
                   <span className="truncate text-sm">Billing / Credits</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-
-              {/* Profile Settings Option */}
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  render={<Link href={ROUTES.settings} />}
-                  className={
-                    pathname.startsWith(ROUTES.settings)
-                      ? "h-10 border-l-[3px] border-[var(--accent-text)] bg-[var(--accent-soft)] px-3 text-sm font-semibold text-zinc-950"
-                      : "h-10 px-3 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950"
-                  }
-                  tooltip="Profile Settings"
-                  isActive={pathname.startsWith(ROUTES.settings)}
-                >
-                  <HugeiconsIcon
-                    icon={Settings01Icon}
-                    className={
-                      pathname.startsWith(ROUTES.settings)
-                        ? "size-5 shrink-0 text-[var(--accent-text)]"
-                        : "size-5 shrink-0 text-zinc-500"
-                    }
-                    strokeWidth={2}
-                  />
-                  <span className="truncate text-sm">Profile Settings</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
@@ -225,7 +213,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
 
         {/* Proper Credits Display Section */}
         <div className="my-2">
-          <CreditsWidget used={2} total={10} planName="Free Plan" />
+          <CreditsWidget />
         </div>
 
         {/* User Account Section */}

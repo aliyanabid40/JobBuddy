@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { calculateDetailedCompleteness } from "@/features/resume/completeness";
+import { calculateDetailedCompleteness } from "@/lib/profile/completeness";
+import { redirect } from "next/navigation";
 import { DashboardOverview } from "@/components/dashboard/dashboard-overview";
 
 export default async function DashboardPage() {
@@ -23,6 +24,7 @@ export default async function DashboardPage() {
     fetchLogRes,
     savedJobsRes,
     appliedJobsRes,
+    latestAppRes,
   ] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
     supabase.from("skills").select("*").eq("user_id", user.id),
@@ -41,12 +43,20 @@ export default async function DashboardPage() {
       .select("id", { count: "exact", head: true })
       .eq("user_id", user.id)
       .eq("saved_status", true),
-    // Count applied jobs from jobs_cache
+    // Count applied jobs from job_applications (Phase 6 sync)
     supabase
-      .from("jobs_cache")
+      .from("job_applications")
       .select("id", { count: "exact", head: true })
       .eq("user_id", user.id)
-      .eq("applied_status", "applied"),
+      .eq("status", "submitted"),
+    // Fetch latest application activity
+    supabase
+      .from("job_applications")
+      .select("id, job_title, company, status, created_at, updated_at")
+      .eq("user_id", user.id)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
 
   const completeness = calculateDetailedCompleteness({
@@ -57,6 +67,11 @@ export default async function DashboardPage() {
     projects: projRes.data ?? [],
     certifications: certRes.data ?? [],
   });
+
+  // Profile Gating: redirect to profile if any required field is missing
+  if (!completeness.isComplete) {
+    redirect("/dashboard/profile");
+  }
 
   const stats = {
     jobsFetched: fetchLogRes.data?.job_count ?? 0,
@@ -70,6 +85,7 @@ export default async function DashboardPage() {
       completeness={completeness}
       stats={stats}
       userEmail={user.email ?? ""}
+      latestApplication={latestAppRes.data ?? null}
     />
   );
 }

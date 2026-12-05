@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import Link from "next/link";
 import { useSidebar } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -12,15 +13,59 @@ interface CreditsWidgetProps {
   planName?: string;
 }
 
+interface CreditsResponse {
+  ok: boolean;
+  remaining: number;
+  total: number;
+  planName: string;
+}
+
 export function CreditsWidget({
-  used = 2,
+  used = 0,
   total = 10,
   planName = "Free Plan",
 }: CreditsWidgetProps) {
   const { state } = useSidebar();
   const isCollapsed = state === "collapsed";
-  const remaining = Math.max(0, total - used);
-  const percentage = Math.min(100, Math.round((remaining / total) * 100));
+  const [credits, setCredits] = React.useState(() => ({
+    remaining: Math.max(0, total - used),
+    total,
+    planName,
+  }));
+  const percentage =
+    credits.total > 0
+      ? Math.min(100, Math.round((credits.remaining / credits.total) * 100))
+      : 0;
+
+  React.useEffect(() => {
+    let cancelled = false;
+
+    async function refreshCredits() {
+      try {
+        const response = await fetch("/api/applications/credits", {
+          cache: "no-store",
+        });
+        const data = (await response.json()) as CreditsResponse;
+        if (!cancelled && response.ok && data.ok) {
+          setCredits({
+            remaining: data.remaining,
+            total: data.total,
+            planName: data.planName,
+          });
+        }
+      } catch {
+        // Keep the initial allowance visible if the status request is unavailable.
+      }
+    }
+
+    const onCreditUpdate = () => void refreshCredits();
+    void refreshCredits();
+    window.addEventListener("application-credit-updated", onCreditUpdate);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("application-credit-updated", onCreditUpdate);
+    };
+  }, []);
 
   if (isCollapsed) {
     return (
@@ -29,23 +74,23 @@ export function CreditsWidget({
           render={
             <Link
               href="/dashboard/billing"
-              className="flex size-10 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-300 transition-colors hover:border-[#ACF417]/50 hover:text-[#ACF417]"
+              className="flex size-10 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:border-accent-border hover:text-accent-text"
               aria-label="View Credits"
             />
           }
         >
           <div className="relative flex items-center justify-center">
-            <HugeiconsIcon icon={Coins01Icon} className="size-5 text-[#ACF417]" strokeWidth={2} />
+            <HugeiconsIcon icon={Coins01Icon} className="size-5 text-accent-text" strokeWidth={2} />
             <span className="absolute -top-1 -right-1 flex size-2">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#ACF417] opacity-75" />
-              <span className="relative inline-flex size-2 rounded-full bg-[#ACF417]" />
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-75" />
+              <span className="relative inline-flex size-2 rounded-full bg-accent" />
             </span>
           </div>
         </TooltipTrigger>
-        <TooltipContent side="right" align="center" className="border-zinc-800 bg-zinc-900 text-zinc-100">
+        <TooltipContent side="right" align="center" className="border-border bg-popover text-popover-foreground">
           <div className="text-xs">
-            <p className="font-semibold text-white">{remaining} / {total} Credits Left</p>
-            <p className="text-[11px] text-zinc-400">Click to manage billing</p>
+            <p className="font-semibold text-popover-foreground">{credits.remaining} / {credits.total} Credits Left</p>
+            <p className="text-[11px] text-muted-foreground">Click to manage billing</p>
           </div>
         </TooltipContent>
       </Tooltip>
@@ -53,27 +98,27 @@ export function CreditsWidget({
   }
 
   return (
-    <div className="rounded-xl border border-lime-200/90 bg-[#F7FEE7]/80 p-4 transition-all hover:border-lime-300 dark:border-zinc-800/90 dark:bg-zinc-900/50 dark:hover:border-zinc-700">
+    <div className="rounded-xl border border-accent-border bg-accent-soft p-4 transition-all hover:border-accent-border">
       <div className="mb-2.5 flex items-center justify-between">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-200">
-          <HugeiconsIcon icon={SparklesIcon} className="size-4 text-[#65a30d] dark:text-[#ACF417]" strokeWidth={2} />
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <HugeiconsIcon icon={SparklesIcon} className="size-4 text-accent-text" strokeWidth={2} />
           <span>Credits</span>
         </div>
-        <span className="rounded-full border border-lime-400/60 bg-lime-200/60 px-2 py-0.5 text-[10px] font-bold text-lime-900 dark:border-[#ACF417]/30 dark:bg-[#ACF417]/15 dark:text-[#ACF417]">
-          {planName}
+        <span className="rounded-full border border-accent-border bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent-text">
+          {credits.planName}
         </span>
       </div>
 
       <div className="mb-2.5">
         <div className="flex items-baseline justify-between text-xs">
-          <span className="text-sm font-bold text-zinc-950 dark:text-white">
-            {remaining} / {total}
+          <span className="text-sm font-bold text-foreground">
+            {credits.remaining} / {credits.total}
           </span>
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">Daily applies left</span>
+          <span className="text-xs text-muted-foreground">Daily applies left</span>
         </div>
-        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-progress-track">
           <div
-            className="h-full rounded-full bg-[#84cc16] dark:bg-[#ACF417] shadow-[0_0_12px_rgba(172,244,23,0.5)] transition-all duration-300"
+            className="h-full rounded-full bg-accent transition-all duration-300"
             style={{ width: `${percentage}%` }}
           />
         </div>
@@ -81,7 +126,7 @@ export function CreditsWidget({
 
       <Link
         href="/dashboard/billing"
-        className="group flex items-center justify-between text-xs font-medium text-zinc-600 transition-colors hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-[#ACF417]"
+        className="group flex items-center justify-between text-xs font-medium text-muted-foreground transition-colors hover:text-accent-text"
       >
         <span>Upgrade for more credits</span>
         <HugeiconsIcon

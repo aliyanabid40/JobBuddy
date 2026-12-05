@@ -10,7 +10,7 @@ interface AuthLogoProps {
 export function AuthLogo({ className, isMobile }: AuthLogoProps) {
   return (
     <div className={cn("flex items-center gap-3", className)}>
-      <div className="relative w-10 h-10 bg-[#0B0B0B] rounded-xl flex items-center justify-center overflow-hidden shadow-sm">
+      <div className="relative w-10 h-10 bg-primary rounded-xl flex items-center justify-center overflow-hidden shadow-sm">
         <Image
           src="/jobbuddy-logo.png"
           alt="JobBuddy"
@@ -20,10 +20,10 @@ export function AuthLogo({ className, isMobile }: AuthLogoProps) {
         />
       </div>
       <div className="flex items-center gap-2">
-        <span className="text-2xl font-bold tracking-tight text-[#111827]">
+        <span className="text-2xl font-bold tracking-tight text-foreground">
           JobBuddy
         </span>
-        <span className="bg-[#A8F510] text-[#111827] text-[10px] font-black px-1.5 py-0.5 rounded-[6px] uppercase tracking-wider leading-none">
+        <span className="bg-accent text-accent-foreground text-[10px] font-black px-1.5 py-0.5 rounded-[6px] uppercase tracking-wider leading-none">
           AI
         </span>
       </div>

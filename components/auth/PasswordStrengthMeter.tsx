@@ -10,7 +10,7 @@ interface PasswordStrengthMeterProps {
 
 export function PasswordStrengthMeter({ score, hintText }: PasswordStrengthMeterProps) {
   const getSegmentColor = (index: number) => {
-    if (index >= score) return "bg-gray-200";
+    if (index >= score) return "bg-progress-track";
     
     if (score <= 1) return "bg-amber-500";
     if (score <= 3) return "bg-amber-400";

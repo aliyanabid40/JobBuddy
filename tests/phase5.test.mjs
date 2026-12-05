@@ -71,25 +71,38 @@ describe("Phase 5 - File Integrity & Architecture Tests", () => {
 });
 
 describe("Phase 5 - Business Logic & UI Visual Token Compliance", () => {
-  it("verifies brand accent token #ACF417 is applied in UI components", () => {
+  it("verifies the brand lime accent token is applied in UI components", () => {
+    // Phase 6 moved the apply action behind ApplyDialog: JobRow now only
+    // renders the trigger, and the dialog owns the accent + new-tab behavior.
+    // The lime is now the `--accent` token (one source of truth, light + dark),
+    // so these assertions check token usage instead of a literal hex value.
     const cardContent = fs.readFileSync(
       path.resolve(process.cwd(), "components/jobs/job-row.tsx"),
       "utf-8"
     );
-    assert.ok(cardContent.includes("#ACF417"), "JobRow must use #ACF417 accent color");
-    assert.ok(cardContent.includes('target="_blank"'), "JobRow Apply Now must open in new tab");
+    assert.ok(
+      cardContent.includes("ApplyDialog"),
+      "JobRow must delegate applying to the ApplyDialog trigger"
+    );
+
+    const applyContent = fs.readFileSync(
+      path.resolve(process.cwd(), "components/jobs/apply-dialog.tsx"),
+      "utf-8"
+    );
+    assert.ok(applyContent.includes("bg-accent"), "Apply dialog must use the bg-accent token");
+    assert.ok(applyContent.includes('target="_blank"'), "Manual apply must open in new tab");
 
     const selectorContent = fs.readFileSync(
       path.resolve(process.cwd(), "components/jobs/platform-selector.tsx"),
       "utf-8"
     );
-    assert.ok(selectorContent.includes("#ACF417"), "PlatformSelector must use #ACF417 accent color");
+    assert.ok(selectorContent.includes("bg-accent"), "PlatformSelector must use the bg-accent token");
 
     const sidebarContent = fs.readFileSync(
       path.resolve(process.cwd(), "components/jobs/jobs-sidebar.tsx"),
       "utf-8"
     );
-    assert.ok(sidebarContent.includes("#ACF417"), "JobsSidebar must use #ACF417 accent color");
+    assert.ok(sidebarContent.includes("var(--accent)"), "JobsSidebar must use the --accent token");
   });
 
   it("verifies 6-hour caching rule in lib/jobs/cache.ts", () => {

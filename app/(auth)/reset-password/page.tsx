@@ -56,7 +56,8 @@ export default function ResetPasswordPage() {
       if (error) {
         setError(error.message);
       } else {
-        router.push("/dashboard?message=password_reset_success");
+        await supabase.auth.signOut();
+        router.push("/login?message=password_reset_success");
       }
     });
   }

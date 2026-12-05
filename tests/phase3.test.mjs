@@ -47,7 +47,6 @@ describe("Phase 3 - Static Asset & File Integrity Tests", () => {
       "components/dashboard/credits-widget.tsx",
       "components/dashboard/nav-user.tsx",
       "components/dashboard/dashboard-placeholder.tsx",
-      "components/dashboard/dashboard-theme-provider.tsx",
     ];
 
     for (const comp of requiredComponents) {

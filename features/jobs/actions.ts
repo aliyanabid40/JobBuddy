@@ -13,6 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   isCacheStale,
   getJobsFromDB,
+  getSavedJobsFromDB,
   replaceJobsInDB,
   updateFetchLog,
   getLastFetchedAt,
@@ -287,6 +288,7 @@ export async function toggleSaveJob(
 
     const result = await toggleJobSaved(user.id, jobId);
     revalidatePath("/dashboard/jobs");
+    revalidatePath("/dashboard/saved-jobs");
     revalidatePath("/dashboard");
     return {
       ok: true,
@@ -296,6 +298,37 @@ export async function toggleSaveJob(
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     return { ok: false, error: message };
+  }
+}
+
+// ─── Fetch Saved Jobs ─────────────────────────────────────────────────────────
+
+/**
+ * Load the authenticated user's saved jobs.
+ * Reads the durable `saved_jobs` snapshot table, so results survive the 6-hour
+ * jobs_cache refresh.
+ */
+export async function fetchSavedJobsForUser(): Promise<{
+  ok: boolean;
+  jobs: Job[];
+  error?: string;
+}> {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return { ok: false, jobs: [], error: "Not authenticated" };
+    }
+
+    const jobs = await getSavedJobsFromDB(user.id);
+    return { ok: true, jobs };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return { ok: false, jobs: [], error: message };
   }
 }
 

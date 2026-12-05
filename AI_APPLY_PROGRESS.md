@@ -1,0 +1,123 @@
+# AI APPLY — LIVE TRACKER
+
+Full history: `docs/AI_APPLY_HISTORY.md` (do not delete). Map: `AI_APPLY_MAP.md`.
+Do not redo a part marked done unless a real DRY_RUN proves it broken.
+
+# ROLE
+Fix ONLY the AI Apply flow. Do not touch resume parsing, job matching, or manual apply.
+
+# SESSION START
+1. Read root `AGENTS.md`. Before editing a route / page / config, read the matching guide in `node_modules/next/dist/docs/`.
+2. Read this file + `AI_APPLY_MAP.md`. Do only the named part.
+
+# GROUND RULES
+- Real schema, real code (file+line), real runs. No secrets (env NAMES only).
+- DRY_RUN: throw at the final Submit click. Real ATS pages are OK.
+- Source-inspection tests do not prove the flow. A part is done only after a real DRY_RUN. New tests must be behavioural.
+- One part per session. End with `npm test` + `npx tsc --noEmit`, update STATUS, stop with: `Part N done. Permission for Part N+1?`
+- Never weaken a test. Never invent personal data.
+
+# STACK (keep)
+Served Inngest functions (`lib/inngest/functions.ts` `functions` array):
+- `detect-application-fields` (`job/application.detect`)
+- `detect-application-fields-failure`
+- `submit-job-application` (`job/application.submit`)
+- `submit-job-application-failure`
+- `sweep-orphaned-sessions` (cron `*/10`)
+Each detect/submit run uses its own Browserbase session (Stagehand + Browserbase SDK). CAPTCHA pause: `application/captcha.resolved`.
+
+`apply-to-job` / `job/apply.requested` is defined in the same file but **not served**. The migrated `application_runs` table exists in the live DB but is not used by the served functions.
+
+# HOW TO RUN TESTS
+```
+npm test              # node:test over tests/**/*.test.mjs (mostly source-inspection)
+npx tsc --noEmit
+```
+Real proof: Inngest dev `:8288` + Browserbase + `AI_APPLY_DRY_RUN=true`.
+
+# STATUS
+
+| Part | Status | Evidence |
+|---|---|---|
+| A Audit | done | Design decision + bug ledger below. LangGraph NOT wired in; flow patched. |
+| B Core fixes (7, 8, 10) | done | Bug 7 code+tests present; Bug 8 no `deadline-*` events in healthy run; Bug 10 refs match. |
+| C Page + form | partial | Workable runs `a219b9ac` + `b9454090` → `dry_run` (8/11 fields incl. resume; classifier→cookie→scroll→fill with read-back). Lever+Greenhouse BLOCKED on a real cloud CAPTCHA/bot-check (datacenter IP). |
+| D Human pauses | partial | captcha pause WORKS in detect stage at Lever + Greenhouse (run `d1c4a2f8`: `page-classified=captcha`, `captcha_required`). Submit-stage pause + resume re-emit verified (`a1bb333d` attempt 2). Deviation: session does NOT survive the pause (documented below). |
+| E Submit + confirm | done | Hard `assertSubmitClickAllowed()` guard now called at the real Submit click (`fillAndSubmitForm` L1027, `safeSubmitAndConfirm` L280). Behavioural tests `tests/part12_dry_run_guard.test.mjs` (5/5): guard throws at click, Submit never clicked; confirmation capture now returns URL + reference number. |
+| F Final | done | Manual real-submit checklist + evidence list + risks + sweeper reminder below. Fresh real DRY_RUN `b9454090` after Part E changes: `dry_run`, 8/11 fields, 0 leaks. |
+
+## PART A — DESIGN DECISION: PATCH, DO NOT WIRE LANGGRAPH
+
+Decision: **Keep the served two-Inngest-function flow (detect + submit). Do NOT wire the LangGraph `aiApplyGraph` into it.**
+
+Reasons (real evidence):
+1. LangGraph is dead code: `src/agents/aiApplyGraph.ts` (+ re-export `lib/agents/aiApplyGraph.ts`) is imported by NO served Inngest function. Only `app/api/applications/[id]/answers/route.ts` calls `resumeAiApply` (fire-and-forget, try/caught). Live `application_runs` row count = 0.
+2. The served flow already satisfies the goal's core: real run `a219b9ac-336c-4535-b08b-145441f22b18` reached `status=dry_run` on a Workable posting — page opened, `page-classified=apply_form`, cookie scan, form detected, fields filled (8/11 incl. resume), zero deadline events.
+3. The Stagehand step loop already does observe→act→verify per step (scan → fill one field → read-back → fresh observe). Wiring LangGraph in would be a redesign with no proven benefit on a tight deadline and would create two parallel flows.
+
+Left as-is (out of scope): the unused LangGraph files + the `resumeAiApply` call. Do NOT expand them.
+
+Deadlines in code (source of truth): `DETECT_RUN_DEADLINE_MS = SUBMIT_RUN_DEADLINE_MS = 15 * 60 * 1000` (`lib/inngest/runGuards.ts`). `AI_APPLY_MAP.md`'s "10 min" note is stale.
+
+## PART A — BUG LEDGER (1–11)
+
+| # | Bug | Status | Evidence |
+|---|---|---|---|
+| 1 | CDP websocket / session lifecycle | fixed | one session per function run; run `a219b9ac` ended with 0 RUNNING Browserbase sessions. |
+| 2 | NonRetriableError hides real error | fixed | failed run `a1bab9c6` kept machine `error_code=PAGE_LOAD_TIMEOUT`, `failed_step=fill-form-1`. |
+| 3 | Cookie banner (LLM 15s timeout) | fixed | run `a219b9ac` emitted `cookie_banner: none found` inside the 3s deterministic budget. |
+| 4 | UI spinner / hard deadlines | see #8 | — |
+| 5 | Resume asked as missing field | fixed | `uploadResume` resolves file input deterministically first; run `a219b9ac` → `filled_fields.resume=true`. Behavioural test `tests/part11_resume_upload.test.mjs` (3/3). |
+| 6 | classifier before click | fixed | run `a219b9ac` emitted `page-classified=apply_form` before fill. |
+| 7 | `db_error` vs `application_not_found` | fixed | `lib/inngest/submitContext.ts` + behavioural test `tests/part1_submit_context.test.mjs`. |
+| 8 | deadline timers after completion | fixed | `executeWithRunDeadline` clears timer in `finally` (`runGuards.ts` L117–119); run `a219b9ac` had NO `deadline-*` events. |
+| 9 | captcha/login pause at ANY stage | partial | Solver-first + 10m human pause + strict same-session/current-page resume are implemented and covered by tests. Prior live run `7103c4af` ended the session early; the updated `keepAlive`/transport-disconnect path still needs a fresh real CAPTCHA resume proof (see Part D). |
+| 10 | Inngest memory mode / project match | fixed | env `NEXT_PUBLIC_SUPABASE_URL` ref == MCP ref == `adizcgpjzmxjfcqpzmnj`; app `/api/inngest` HTTP 200; Inngest `:8288/health` 200. |
+| 11 | sweeper cron | intentionally off | `sweepOrphanedSessions` still commented out of `functions` array. |
+
+## PART E — SUBMIT + CONFIRM (done)
+- Hard guard `assertSubmitClickAllowed()` (`lib/automation/form-filler.ts` L853) throws `DryRunSubmitBlockedError` when `AI_APPLY_DRY_RUN=true`; called at the real click site (L1027) and in `safeSubmitAndConfirm` (L280, test-only path). Proven: `tests/part12_dry_run_guard.test.mjs` 12a–12c.
+- Pre-submit re-verification already runs (`verifyFormBeforeSubmit` before the dry-run return; `preSubmitVerifyRequiredFields` in `safeSubmitAndConfirm`).
+- Confirmation capture enhanced: `detectSubmissionSuccess` now returns `confirmationUrl` + `referenceNumber` (scraped) alongside `confirmationText`; threaded through `FormFillResult` and logged in the `application_submitted` event with `sessionReplayUrl` as visual proof. No proof → `isSuccess:false` → caller throws → status NEVER `submitted` (tests 12d/12e + part7/part8).
+
+## PART D — CAPTCHA PAUSE / RESUME (code done; live proof pending)
+- Built-in solver gets a bounded attempt and is accepted only after the visible challenge clears. Otherwise the UI offers an interactive Browserbase control tab; embedded view stays read-only.
+- Human pause keeps the Browserbase session alive (`keepAlive: true`, 30-minute Browserbase lifetime vs 10-minute human wait) and detaches the Stagehand/CDP transport without calling `browser.close()` (which releases the session).
+- Resume validates the RUNNING session and expected ATS host, forbids fallback to a new session, and continues the current page without `goto()`.
+- If CAPTCHA appears after the final Submit click, resume is marked `resumeAfterSubmit` and only checks confirmation evidence. It never fills or clicks Submit again; without proof it remains unconfirmed.
+- Previous live run `7103c4af` observed session `ENDED` before resume while `keepAlive=false`. Updated lifecycle behavior passes automated tests, but a fresh real CAPTCHA pause + human solve + same-session continuation is still required to close Bug 9. Do not mark this part complete until that run is observed.
+
+## OPEN ISSUES
+- Bug 9: detect-stage captcha pause proven (Lever + Greenhouse); submit-stage and same-session resume have automated coverage but still need a fresh live CAPTCHA run (Part D).
+- Lever + Greenhouse real fill blocked on a genuine cloud CAPTCHA/bot-check (datacenter IP). No proxy/stealth enabled.
+- Real submit click (`AI_APPLY_DRY_RUN=false`) never exercised by an agent (by design) — see Part F.
+- Event mismatch: `POST /api/applications/[id]/answers` also sends `job/apply.ready` (no receiver).
+- Browserbase key lists one project `42731e31-964e-434b-bc35-96de946ba301` == `BROWSERBASE_PROJECT_ID`.
+
+## PART F — MANUAL REAL-SUBMIT CHECKLIST (run by YOU)
+
+Dry-run is proven (run `b9454090-7715-49f2-96d3-555826dddba7`, Workable/Devsinc → `dry_run`, 8/11 fields incl. resume, 0 leaks). This checklist is for the ONE real submit you run yourself with `AI_APPLY_DRY_RUN=false`. Do not ask an agent to flip that flag.
+
+1. Pick one job; verify employer + role + posting URL. Prefer a Workable posting (Lever/Greenhouse currently hit a cloud CAPTCHA — see risks).
+2. Set `AI_APPLY_DRY_RUN=false` for that run ONLY (edit `.env.local`, restart app+Inngest). Keep it `true` otherwise; the Submit click throws when it is `true`.
+3. Review every filled answer in the UI, especially legal/eligibility/demographic fields. Never approve invented data.
+4. Drive the run: `node --env-file=.env.local scripts/dev-apply-run.ts --job-id <uuid> --watch` (or click AI Apply in the app).
+5. If paused on CAPTCHA/login (`missing_info`/`failure_reason=captcha`): open Watch Live, solve it yourself, click Resume (or `node --env-file=.env.local scripts/dev-apply-run.ts --resume <applicationId>`). Never bypass a captcha.
+6. Approve the final Submit yourself. Then verify on the ATS confirmation page AND the confirmation email.
+
+### Evidence to collect for the real submit
+- `job_applications` row: `status=submitted`, `tracker_stage=submitted`, `failure_reason` null.
+- `application_events` row `application_submitted` with `confirmed=true`, `confirmationText`, `confirmationUrl`, `referenceNumber`, `sessionReplayUrl`.
+- The ATS confirmation page URL + reference number (must match the captured evidence).
+- Browserbase Session Replay of the run (from `sessionReplayUrl`).
+- Credits: note consumed vs refunded (`reserve_application_credit` / `refund_application_credit`).
+- Browserbase: 0 RUNNING sessions after the run.
+
+### Still untested / risky (be honest)
+- **Lever + Greenhouse real fill**: blocked by a genuine cloud CAPTCHA/bot-check (datacenter IP). `solveCaptchas:true` did not clear it. Options if needed: enable `BROWSERBASE_PROXIES` / residential proxy / `BROWSERBASE_ADVANCED_STEALTH` (all OFF by default). Not changed here.
+- **Real submit click** with `AI_APPLY_DRY_RUN=false`: never exercised by an agent (by design).
+- **Submit-stage CAPTCHA and same-session resume**: updated code path is typechecked and tested, but not yet proven with a fresh live CAPTCHA solve; previous `keepAlive=false` run ended the session before resume.
+- **Confirmation reference-number scrape**: regex-based; a site whose reference text does not match may yield `unconfirmed` even though it did submit (safe default, but verify manually).
+
+### REMINDER: re-enable the sweeper
+`sweep-orphaned-sessions` (cron `*/10`) is still commented out of the `functions` array in `lib/inngest/functions.ts`. Re-enable it when the user says so (Bug 11).

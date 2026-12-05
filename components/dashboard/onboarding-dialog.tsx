@@ -157,17 +157,17 @@ export function OnboardingDialog({ initialOnboardingDone }: OnboardingDialogProp
     <Dialog open={isOpen} onOpenChange={() => {}}>
       <DialogContent
         showCloseButton={false}
-        className="sm:max-w-xl border-zinc-800 bg-zinc-950 p-6 md:p-8 text-white shadow-2xl rounded-2xl"
+        className="sm:max-w-xl border border-border bg-card p-6 md:p-8 text-foreground shadow-2xl rounded-2xl"
       >
         <DialogHeader className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#ACF417]/10 border border-[#ACF417]/30 text-[#ACF417] text-xs font-medium w-fit">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-soft border border-accent-border text-accent-text text-xs font-medium w-fit">
             <HugeiconsIcon icon={SparklesIcon} size={14} />
             <span>Welcome to JobBuddy</span>
           </div>
-          <DialogTitle className="text-2xl font-bold tracking-tight text-white">
+          <DialogTitle className="text-2xl font-bold tracking-tight text-foreground">
             Upload your resume to get started
           </DialogTitle>
-          <DialogDescription className="text-zinc-400 text-sm leading-relaxed">
+          <DialogDescription className="text-muted-foreground text-sm leading-relaxed">
             Upload your current resume (PDF or DOCX). Our AI will analyze your work experience,
             skills, and education to automatically build your application profile.
           </DialogDescription>
@@ -183,10 +183,10 @@ export function OnboardingDialog({ initialOnboardingDone }: OnboardingDialogProp
             onClick={() => !isProcessing && inputRef.current?.click()}
             className={`relative flex flex-col items-center justify-center p-8 border-2 border-dashed rounded-xl cursor-pointer transition-all duration-200 ${
               dragActive
-                ? "border-[#ACF417] bg-[#ACF417]/10 ring-2 ring-[#ACF417]/50"
+                ? "border-accent-border bg-accent-soft ring-2 ring-accent/50"
                 : file
-                ? "border-[#ACF417]/60 bg-zinc-900/80"
-                : "border-zinc-800 hover:border-[#ACF417]/40 bg-zinc-900/40 hover:bg-zinc-900/60"
+                ? "border-accent-border bg-muted"
+                : "border-border bg-muted hover:border-accent-border"
             } ${isProcessing ? "pointer-events-none opacity-80" : ""}`}
           >
             <input
@@ -204,29 +204,29 @@ export function OnboardingDialog({ initialOnboardingDone }: OnboardingDialogProp
 
             {file ? (
               <div className="flex items-center gap-3">
-                <div className="h-12 w-12 rounded-xl bg-[#ACF417]/20 border border-[#ACF417]/40 flex items-center justify-center text-[#ACF417]">
+                <div className="h-12 w-12 rounded-xl bg-accent-soft border border-accent-border flex items-center justify-center text-accent-text">
                   <HugeiconsIcon icon={File01Icon} size={24} />
                 </div>
                 <div className="text-left">
-                  <p className="font-medium text-zinc-100 text-sm max-w-xs truncate">
+                  <p className="font-medium text-foreground text-sm max-w-xs truncate">
                     {file.name}
                   </p>
-                  <p className="text-xs text-zinc-400">
+                  <p className="text-xs text-muted-foreground">
                     {(file.size / 1024 / 1024).toFixed(2)} MB • Ready to parse
                   </p>
                 </div>
               </div>
             ) : (
               <div className="text-center space-y-2">
-                <div className="mx-auto h-12 w-12 rounded-xl bg-zinc-800 flex items-center justify-center text-zinc-400 group-hover:text-white transition-colors">
+                <div className="mx-auto h-12 w-12 rounded-xl bg-muted flex items-center justify-center text-muted-foreground group-hover:text-foreground transition-colors">
                   <HugeiconsIcon icon={Upload04Icon} size={24} />
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-zinc-200">
+                  <p className="text-sm font-medium text-foreground">
                     Drop your resume here, or{" "}
-                    <span className="text-[#ACF417] underline underline-offset-4">browse</span>
+                    <span className="text-accent-text underline underline-offset-4">browse</span>
                   </p>
-                  <p className="text-xs text-zinc-500 mt-1">Supports PDF or DOCX (up to 10MB)</p>
+                  <p className="text-xs text-muted-foreground mt-1">Supports PDF or DOCX (up to 10MB)</p>
                 </div>
               </div>
             )}
@@ -234,7 +234,7 @@ export function OnboardingDialog({ initialOnboardingDone }: OnboardingDialogProp
 
           {/* Error Message */}
           {errorMessage && (
-            <div className="flex items-center gap-2 p-3 text-xs rounded-lg bg-red-950/60 border border-red-800/80 text-red-300">
+            <div className="flex items-center gap-2 p-3 text-xs rounded-lg bg-error-soft border border-error-border text-error">
               <HugeiconsIcon icon={AlertCircleIcon} size={16} />
               <span>{errorMessage}</span>
             </div>
@@ -243,19 +243,19 @@ export function OnboardingDialog({ initialOnboardingDone }: OnboardingDialogProp
           {/* Progress Indicator */}
           {isProcessing && (
             <div className="space-y-2 py-2">
-              <div className="flex items-center justify-between text-xs font-medium text-zinc-300">
-                <span className="flex items-center gap-2 text-[#ACF417]">
+              <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                <span className="flex items-center gap-2 text-accent-text">
                   {status === "complete" ? (
-                    <HugeiconsIcon icon={CheckmarkCircle02Icon} size={16} className="text-[#ACF417]" />
+                    <HugeiconsIcon icon={CheckmarkCircle02Icon} size={16} className="text-accent-text" />
                   ) : (
-                    <HugeiconsIcon icon={Loading03Icon} size={16} className="animate-spin text-[#ACF417]" />
+                    <HugeiconsIcon icon={Loading03Icon} size={16} className="animate-spin text-accent-text" />
                   )}
                   {getStepLabel()}
                 </span>
               </div>
-              <div className="w-full bg-zinc-800 rounded-full h-1.5 overflow-hidden">
+              <div className="w-full bg-progress-track rounded-full h-1.5 overflow-hidden">
                 <div
-                  className="bg-[#ACF417] h-full transition-all duration-500 rounded-full"
+                  className="bg-accent h-full transition-all duration-500 rounded-full"
                   style={{
                     width:
                       status === "uploading"
@@ -279,7 +279,7 @@ export function OnboardingDialog({ initialOnboardingDone }: OnboardingDialogProp
               type="button"
               disabled={!file || isProcessing}
               onClick={handleUploadAndParse}
-              className="w-full py-6 font-semibold text-black bg-[#ACF417] hover:bg-[#ACF417]/90 transition-all rounded-xl shadow-lg shadow-[#ACF417]/10 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="w-full py-6 font-semibold text-accent-foreground bg-accent hover:bg-accent-hover transition-all rounded-xl disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {isProcessing ? (
                 <span className="flex items-center gap-2">
@@ -293,7 +293,7 @@ export function OnboardingDialog({ initialOnboardingDone }: OnboardingDialogProp
                 </span>
               )}
             </Button>
-            <p className="text-[11px] text-center text-zinc-500">
+            <p className="text-[11px] text-center text-muted-foreground">
               You must upload a resume before continuing. You can edit any details in your profile later.
             </p>
           </div>

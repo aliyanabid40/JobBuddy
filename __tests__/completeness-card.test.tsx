@@ -23,7 +23,7 @@ describe("ProfileCompletenessCard Component", () => {
     expect(screen.getByText("Personal info")).toBeInTheDocument();
     expect(screen.getByText("60%")).toBeInTheDocument();
 
-    const circle = container.querySelector('circle[stroke="#ef4444"]');
+    const circle = container.querySelector('circle[stroke="var(--error)"]');
     expect(circle).toBeInTheDocument();
   });
 
@@ -44,7 +44,7 @@ describe("ProfileCompletenessCard Component", () => {
     expect(screen.getByText("55%")).toBeInTheDocument();
     expect(screen.getByText("Good start")).toBeInTheDocument();
 
-    const circle = container.querySelector('circle[stroke="#f59e0b"]');
+    const circle = container.querySelector('circle[stroke="var(--warning)"]');
     expect(circle).toBeInTheDocument();
   });
 
@@ -67,13 +67,13 @@ describe("ProfileCompletenessCard Component", () => {
     expect(screen.getByText("96%")).toBeInTheDocument();
     expect(screen.getByText("75%")).toBeInTheDocument();
 
-    const circle = container.querySelector('circle[stroke="var(--accent-lime)"]');
+    const circle = container.querySelector('circle[stroke="var(--accent)"]');
     expect(circle).toBeInTheDocument();
 
     const bars = container.querySelectorAll("div.h-1 div.h-full.rounded-full");
     expect(bars.length).toBe(7);
-    bars.forEach((bar) => {
-      expect(bar.getAttribute("style") ?? "").toContain("--accent-lime");
+    bars.forEach((bar: Element) => {
+      expect(bar.getAttribute("style") ?? "").toContain("--accent");
     });
   });
 

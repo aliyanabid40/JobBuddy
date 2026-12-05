@@ -78,10 +78,10 @@ export default function SignUpPage() {
   return (
     <div className="w-full space-y-8">
       <div className="text-center lg:text-left space-y-2">
-        <h1 className="text-[32px] font-semibold text-[#111827] tracking-tight leading-tight">
+        <h1 className="text-[32px] font-semibold text-foreground tracking-tight leading-tight">
           Create your account
         </h1>
-        <p className="text-[#6B7280] text-[15px] font-medium opacity-80">
+        <p className="text-muted-foreground text-[15px] font-medium opacity-80">
           Make your next career move a little easier.
         </p>
       </div>
@@ -145,13 +145,13 @@ export default function SignUpPage() {
               id="terms" 
               name="terms" 
               required 
-              className="mt-1 w-[18px] h-[18px] rounded-md border-[#D1D5DB] data-[state=checked]:bg-[#A8F510] data-[state=checked]:border-[#A8F510] data-[state=checked]:text-[#111827] ring-offset-white focus-visible:ring-2 focus-visible:ring-[#A8F510] transition-all" 
+              className="mt-1 w-[18px] h-[18px] rounded-md border-input data-[state=checked]:bg-accent data-[state=checked]:border-accent data-[state=checked]:text-accent-foreground ring-offset-background focus-visible:ring-2 focus-visible:ring-accent transition-all" 
             />
             <label
               htmlFor="terms"
-              className="text-[14px] font-medium text-[#6B7280] leading-relaxed cursor-pointer"
+              className="text-[14px] font-medium text-muted-foreground leading-relaxed cursor-pointer"
             >
-              I agree to the <Link href="/terms" className="text-[#4D7C0F] font-bold hover:underline">Terms of Service</Link> and <Link href="/privacy" className="text-[#4D7C0F] font-bold hover:underline">Privacy Policy</Link>
+              I agree to the <Link href="/terms" className="text-accent-text font-bold hover:underline">Terms of Service</Link> and <Link href="/privacy" className="text-accent-text font-bold hover:underline">Privacy Policy</Link>
             </label>
           </div>
 
@@ -161,11 +161,11 @@ export default function SignUpPage() {
         </form>
 
         <div className="text-center">
-          <p className="text-[14px] text-[#6B7280] font-medium">
+          <p className="text-[14px] text-muted-foreground font-medium">
             Already have an account?{" "}
             <Link
               href="/login"
-              className="text-[#4D7C0F] font-bold hover:underline"
+              className="text-accent-text font-bold hover:underline"
             >
               Sign in
             </Link>
