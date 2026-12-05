@@ -227,6 +227,9 @@
   html {
     @apply font-sans;
     scrollbar-color: var(--border) transparent;
+    /* In-page anchor links on the public landing page scroll smoothly.
+       Reduced-motion users get an instant jump (overridden below). */
+    scroll-behavior: smooth;
   }
 
   body {
@@ -461,5 +464,144 @@
   .skeleton,
   .dialog-enter {
     animation: none;
+  }
+}
+
+/* ── Public landing page (marketing) ──────────────────────────────────────── */
+/* The landing page reuses the brand tokens above. Only the decorative
+   textures and the couple of keyframe animations it needs live here so the
+   sections stay declarative. */
+
+.landing-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+.landing-noise {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+}
+
+/* Entrance used by the hero copy (plays once on load). */
+.landing-enter {
+  animation: landing-enter 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Scroll-reveal for below-the-fold sections. Pure CSS scroll-driven animation:
+   unsupported browsers (and reduced-motion users) simply show the content. */
+@supports (animation-timeline: view()) {
+  .landing-reveal {
+    animation: landing-reveal linear both;
+    animation-timeline: view();
+    animation-range: entry 4% cover 32%;
+  }
+}
+
+/* Product preview: the moving step highlight + progress fill loop. */
+.landing-step {
+  animation: landing-step 9.8s linear infinite;
+}
+.landing-flow-fill {
+  animation: landing-flow 9.8s linear infinite;
+  transform-origin: left center;
+}
+.landing-chip-pulse {
+  animation: landing-ping 1.9s ease-out infinite;
+}
+.landing-float {
+  animation: landing-float 7s ease-in-out infinite;
+}
+
+@keyframes landing-enter {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes landing-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes landing-flow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* One step lights up at a time. The total cycle is 7 steps x 1.4s = 9.8s and
+   each row offsets itself with a negative animation-delay. */
+@keyframes landing-step {
+  0%,
+  11% {
+    border-color: var(--accent-border);
+    background-color: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent-border), 0 10px 26px rgba(168, 245, 16, 0.14);
+    color: var(--accent-text);
+  }
+  24%,
+  100% {
+    border-color: var(--border);
+    background-color: transparent;
+    box-shadow: none;
+    color: var(--muted-foreground);
+  }
+}
+
+@keyframes landing-ping {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.5;
+  }
+  75%,
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+@keyframes landing-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .landing-enter,
+  .landing-reveal,
+  .landing-step,
+  .landing-flow-fill,
+  .landing-chip-pulse,
+  .landing-float {
+    animation: none;
+  }
+  .landing-reveal {
+    opacity: 1;
+    transform: none;
+  }
+  .landing-flow-fill {
+    transform: scaleX(1);
   }
 }
