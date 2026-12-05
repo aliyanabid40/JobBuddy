@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createAdminClient } from "../supabase/admin.ts";
 
 export async function reserveApplicationCredit(input: {
   applicationId: string;

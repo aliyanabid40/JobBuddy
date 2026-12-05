@@ -10,11 +10,13 @@
  */
 
 import React, { useState } from "react";
+import Link from "next/link";
 import {
   Sparkles,
   Loader2,
   CheckCircle2,
   AlertCircle,
+  ExternalLink,
 } from "lucide-react";
 import {
   Dialog,
@@ -30,7 +32,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/components/ui/toast";
 import { SmartText } from "@/components/ui/smart-text";
-import { isSensitiveField } from "@/lib/applications/mapProfileToFields";
+import { isSensitiveField, isResumeField, sanitizeFieldLabel } from "@/lib/applications/mapProfileToFields";
 import type { FieldMapping } from "@/lib/automation-types";
 import { shortenJobTitle } from "@/lib/text/smartText";
 
@@ -78,9 +80,11 @@ export function MissingInfoDialog({
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const handleInputChange = (fieldKey: string, val: AnswerValue) => {
     setAnswers((prev) => ({ ...prev, [fieldKey]: val }));
+    setSaveError(null);
     if (validationErrors[fieldKey]) {
       setValidationErrors((prev) => {
         const next = { ...prev };
@@ -95,6 +99,7 @@ export function MissingInfoDialog({
       setAnswers(makeInitialAnswers(missingFields));
       setValidationErrors({});
       setSaveSuccess(false);
+      setSaveError(null);
       setSuggestedFields(new Set());
       setRemember(true);
     }
@@ -140,10 +145,22 @@ export function MissingInfoDialog({
   };
 
   const handleSaveAndContinue = async () => {
+    if (missingFields.length === 0) {
+      onOpenChange(false);
+      onSaved?.();
+      return;
+    }
+
     // Validate that all required fields have values
     const errors: Record<string, string> = {};
     for (const field of missingFields) {
-      if (field.required) {
+      const isResume = isResumeField({
+        label: field.label,
+        type: field.fieldType,
+        category: field.category,
+      });
+
+      if (field.required && !isResume) {
         const val = answers[field.fieldKey];
         if (
           val === undefined ||
@@ -159,6 +176,7 @@ export function MissingInfoDialog({
 
     if (Object.keys(errors).length > 0) {
       setValidationErrors(errors);
+      setSaveError("Please answer all required questions before continuing.");
       toast.add({
         type: "error",
         title: "Required answers missing",
@@ -168,14 +186,30 @@ export function MissingInfoDialog({
     }
 
     setSaving(true);
+    setSaveError(null);
     try {
-      const payloadAnswers = missingFields.map((field) => ({
-        fieldKey: field.fieldKey,
-        label: field.label,
-        category: field.category ?? null,
-        fieldType: field.fieldType,
-        value: answers[field.fieldKey] ?? "",
-      }));
+      // Resume/CV fields are handled automatically from the user's uploaded resume —
+      // never include them in the user-answer payload sent to the server.
+      const nonResumeFields = missingFields.filter(
+        (field) =>
+          !isResumeField({
+            label: field.label,
+            type: field.fieldType,
+            category: field.category,
+          })
+      );
+      const payloadAnswers = nonResumeFields.map((field) => {
+        const currentVal = answers[field.fieldKey];
+        const finalValue = currentVal ?? "";
+
+        return {
+          fieldKey: field.fieldKey,
+          label: field.label,
+          category: field.category ?? null,
+          fieldType: field.fieldType,
+          value: finalValue,
+        };
+      });
 
       const res = await fetch(`/api/applications/${applicationId}/answers`, {
         method: "POST",
@@ -199,17 +233,21 @@ export function MissingInfoDialog({
           onSaved?.();
         }, 800);
       } else {
+        const errorMessage = data.error || "Please try again.";
+        setSaveError(errorMessage);
         toast.add({
           type: "error",
           title: "Failed to save answers",
-          description: data.error || "Please try again.",
+          description: errorMessage,
         });
       }
     } catch {
+      const errorMessage = "Could not save answers. Check your connection and try again.";
+      setSaveError(errorMessage);
       toast.add({
         type: "error",
         title: "Network error",
-        description: "Could not save answers. Check your connection.",
+        description: errorMessage,
       });
     } finally {
       setSaving(false);
@@ -243,11 +281,11 @@ export function MissingInfoDialog({
             missingFields.map((field) => {
               const value = answers[field.fieldKey];
               const inputId = `missing-${field.fieldKey.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
-              const labelTargetId =
-                field.fieldType === "radio" ||
-                (field.fieldType === "checkbox" && Boolean(field.options?.length && field.options.length > 1))
-                  ? `${inputId}-0`
-                  : inputId;
+              const hasChoiceOptions =
+                (field.fieldType === "radio" && Boolean(field.options && field.options.length > 0)) ||
+                (field.fieldType === "checkbox" && Boolean(field.options && field.options.length > 1));
+              const labelTargetId = hasChoiceOptions ? `${inputId}-0` : inputId;
+              const displayLabel = sanitizeFieldLabel(field.label) || field.fieldKey || "Unnamed field";
               const isSensitive = isSensitiveField(field.label, field.category);
               const error = validationErrors[field.fieldKey];
               const isTextLike =
@@ -262,7 +300,7 @@ export function MissingInfoDialog({
                 >
                   <div className="flex min-w-0 items-start justify-between gap-2">
                     <label htmlFor={labelTargetId} className="min-w-0 break-words text-xs font-semibold text-foreground leading-snug [overflow-wrap:anywhere]">
-                      {field.label}
+                      {displayLabel}
                       {field.required && (
                         <span className="text-destructive ml-2 text-[10px]">Required</span>
                       )}
@@ -354,6 +392,21 @@ export function MissingInfoDialog({
                     </div>
                   ) : null}
 
+                  {/* 3b. Radio without options — fall back to a free-text answer */}
+                  {field.fieldType === "radio" && (!field.options || field.options.length === 0) ? (
+                    <Input
+                      id={inputId}
+                      type="text"
+                      required={field.required}
+                      aria-invalid={Boolean(error)}
+                      aria-describedby={error ? `${inputId}-error` : undefined}
+                      value={typeof value === "string" ? value : ""}
+                      onChange={(e) => handleInputChange(field.fieldKey, e.target.value)}
+                      placeholder="Type your response..."
+                      className="text-xs rounded-lg border-border bg-muted/40 focus:bg-card h-9"
+                    />
+                  ) : null}
+
                   {/* 4. Single Checkbox / Toggle */}
                   {field.fieldType === "checkbox" && (!field.options || field.options.length <= 1) ? (
                     <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer pt-1">
@@ -396,32 +449,58 @@ export function MissingInfoDialog({
                     </div>
                   ) : null}
 
-                  {/* 6. Standard input (text, email, tel, number, date, url) */}
+                  {/* 6. File / Resume Upload Handler */}
+                  {isResumeField({
+                    label: field.label,
+                    type: field.fieldType,
+                    category: field.category,
+                  }) ? (
+                    <div className="rounded-xl border border-border bg-muted/40 p-3.5 space-y-2">
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        Your uploaded resume from JobBuddy will be automatically attached when the application submits. If you want to view or upload a different resume, visit the Resume page.
+                      </p>
+                      <Link
+                        href="/dashboard/resume"
+                        target="_blank"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
+                      >
+                        <span>Manage Resume in Dashboard</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </Link>
+                    </div>
+                  ) : null}
+
+                  {/* 7. Standard input (text, email, tel, number, date, url) */}
                   {field.fieldType !== "textarea" &&
-                  field.fieldType !== "select" &&
-                  field.fieldType !== "radio" &&
-                  field.fieldType !== "checkbox" ? (
+                    field.fieldType !== "select" &&
+                    field.fieldType !== "radio" &&
+                    field.fieldType !== "checkbox" &&
+                    !isResumeField({
+                      label: field.label,
+                      type: field.fieldType,
+                      category: field.category,
+                    }) ? (
                     <Input
                       id={inputId}
                       type={
                         field.fieldType === "email"
                           ? "email"
                           : field.fieldType === "tel"
-                          ? "tel"
-                          : field.fieldType === "number"
-                          ? "number"
-                          : field.fieldType === "date"
-                          ? "date"
-                          : field.fieldType === "url"
-                          ? "url"
-                          : "text"
+                            ? "tel"
+                            : field.fieldType === "number"
+                              ? "number"
+                              : field.fieldType === "date"
+                                ? "date"
+                                : field.fieldType === "url"
+                                  ? "url"
+                                  : "text"
                       }
                       required={field.required}
                       aria-invalid={Boolean(error)}
                       aria-describedby={error ? `${inputId}-error` : undefined}
                       value={typeof value === "string" ? value : ""}
                       onChange={(e) => handleInputChange(field.fieldKey, e.target.value)}
-                      placeholder={`Enter ${field.label.toLowerCase()}...`}
+                      placeholder={`Enter ${sanitizeFieldLabel(field.label).toLowerCase()}...`}
                       className="text-xs rounded-lg border-border bg-muted/40 focus:bg-card h-9"
                     />
                   ) : null}
@@ -455,36 +534,53 @@ export function MissingInfoDialog({
         </div>
 
         {/* Footer */}
+        {saveError && (
+          <p role="alert" className="shrink-0 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            {saveError}
+          </p>
+        )}
         <DialogFooter className="box-border flex w-full min-w-0 shrink-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 border-t border-border bg-card pt-4 sm:flex-row sm:items-center">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => onOpenChange(false)}
-            className="w-full min-w-0 text-xs text-muted-foreground hover:text-foreground sm:w-auto"
-          >
-            Cancel
-          </Button>
+          {missingFields.length === 0 ? (
+            <Button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className="w-full min-w-0 rounded-xl bg-accent text-xs font-semibold text-accent-foreground hover:bg-accent-hover sm:w-auto"
+            >
+              Close
+            </Button>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => onOpenChange(false)}
+                className="w-full min-w-0 text-xs text-muted-foreground hover:text-foreground sm:w-auto"
+              >
+                Cancel
+              </Button>
 
-          <Button
-            type="button"
-            onClick={handleSaveAndContinue}
-            disabled={saving || saveSuccess}
-            className="w-full min-w-0 rounded-xl bg-accent text-xs font-semibold text-accent-foreground hover:bg-accent-hover sm:w-auto"
-          >
-            {saving ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                Saving answers...
-              </>
-            ) : saveSuccess ? (
-              <>
-                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 text-accent-foreground" />
-                Saved! Resuming...
-              </>
-            ) : (
-              "Fill Missing Data"
-            )}
-          </Button>
+              <Button
+                type="button"
+                onClick={handleSaveAndContinue}
+                disabled={saving || saveSuccess}
+                className="w-full min-w-0 rounded-xl bg-accent text-xs font-semibold text-accent-foreground hover:bg-accent-hover sm:w-auto"
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                    Saving answers...
+                  </>
+                ) : saveSuccess ? (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 text-accent-foreground" />
+                    Saved! Resuming...
+                  </>
+                ) : (
+                  "Fill Missing Data"
+                )}
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

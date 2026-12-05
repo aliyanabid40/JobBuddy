@@ -64,3 +64,44 @@ export async function GET(request: Request, props: RouteParams) {
   }
 }
 
+export async function DELETE(request: Request, props: RouteParams) {
+  try {
+    const params = await props.params;
+    const applicationId = params.id;
+
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    }
+
+    // Delete dependent tables for this application first if not cascading
+    await Promise.all([
+      supabase.from("application_events").delete().eq("application_id", applicationId),
+      supabase.from("application_answers").delete().eq("application_id", applicationId),
+    ]);
+
+    const { error: deleteError } = await supabase
+      .from("job_applications")
+      .delete()
+      .eq("id", applicationId)
+      .eq("user_id", user.id);
+
+    if (deleteError) {
+      return NextResponse.json({ ok: false, error: deleteError.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ ok: true, message: "Application deleted successfully." });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Server error";
+    return NextResponse.json(
+      { ok: false, error: message },
+      { status: 500 }
+    );
+  }
+}
+

@@ -73,6 +73,34 @@ export interface FormFillResult {
 }
 
 /**
+ * Continue after a human resolves a challenge that appeared after the final
+ * submit click. This path only checks for confirmation evidence; it cannot
+ * submit again because it receives no Stagehand instance.
+ */
+export async function confirmExistingSubmission(page: Page): Promise<FormFillResult> {
+  const confirmation = await detectSubmissionSuccess(page, "");
+  return {
+    success: confirmation.isSuccess,
+    submitted: confirmation.isSuccess,
+    dryRun: false,
+    ...(confirmation.confirmationText
+      ? { confirmationText: confirmation.confirmationText }
+      : {}),
+    ...(confirmation.confirmationUrl
+      ? { confirmationUrl: confirmation.confirmationUrl }
+      : {}),
+    ...(confirmation.referenceNumber
+      ? { referenceNumber: confirmation.referenceNumber }
+      : {}),
+    logs: [],
+    unresolvedFields: [],
+    ...(!confirmation.isSuccess
+      ? { error: "The job site did not confirm that the application was submitted." }
+      : {}),
+  };
+}
+
+/**
  * Fallback chain using Gemini LLM for late-appearing non-sensitive fields.
  */
 export async function resolveLateFieldWithLLM(
@@ -878,6 +906,8 @@ export async function fillAndSubmitForm(input: {
    * can persist progress to the DB for retry resume.
    */
   onFieldFilled?: (fieldKey: string, succeeded: boolean) => Promise<void>;
+  /** Check for a CAPTCHA rendered after the final submit click. */
+  onPostSubmitCaptcha?: () => Promise<void>;
 }): Promise<FormFillResult> {
   const { stagehand, page, fields, mappings, resumeUrl, profileSummary, dryRun } = input;
   const mappingByKey = new Map(mappings.map((mapping) => [mapping.fieldKey, mapping]));
@@ -1049,7 +1079,7 @@ export async function fillAndSubmitForm(input: {
   }
 
   const confirmation = await measureSubAction("fill.detect_submission_success", () =>
-    detectSubmissionSuccess(page, startUrl)
+    detectSubmissionSuccess(page, startUrl, input.onPostSubmitCaptcha)
   );
   return {
     success: confirmation.isSuccess,
@@ -1095,9 +1125,11 @@ function extractReferenceNumber(pageText: string): string | undefined {
 
 export async function detectSubmissionSuccess(
   page: Page,
-  startUrl: string
+  startUrl: string,
+  afterSettle?: () => Promise<void>
 ): Promise<SubmissionConfirmation> {
   await page.waitForTimeout(3000);
+  await afterSettle?.();
   const currentUrl = await page.url();
 
   // URL changed to confirmation/thank-you path

@@ -12,6 +12,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   assertSubmitClickAllowed,
+  confirmExistingSubmission,
   DryRunSubmitBlockedError,
   detectSubmissionSuccess,
 } from "../lib/automation/form-filler.ts";
@@ -212,4 +213,38 @@ test("Part 12e: detectSubmissionSuccess stays unconfirmed when there is no proof
   assert.equal(res.isSuccess, false);
   assert.equal(res.confirmationText, undefined);
   assert.equal(res.referenceNumber, undefined);
+});
+
+test("post-submit CAPTCHA resume confirms the current page without submitting again", async () => {
+  const pageCalls = [];
+  const page = {
+    waitForTimeout: async () => pageCalls.push("settle"),
+    url: async () => "https://jobs.example.test/apply/500/thanks",
+    evaluate: async () => {
+      pageCalls.push("read_confirmation");
+      return "Thank you for applying! Reference number: JB-994821";
+    },
+  };
+
+  const result = await confirmExistingSubmission(page);
+
+  assert.equal(result.success, true);
+  assert.equal(result.submitted, true);
+  assert.equal(result.referenceNumber, "JB-994821");
+  assert.deepEqual(pageCalls, ["settle", "read_confirmation"]);
+  assert.equal("click" in page, false);
+});
+
+test("post-submit CAPTCHA resume refuses to claim success without confirmation evidence", async () => {
+  const page = {
+    waitForTimeout: async () => {},
+    url: async () => "https://jobs.example.test/apply/500",
+    evaluate: async () => "Complete the verification to continue.",
+  };
+
+  const result = await confirmExistingSubmission(page);
+
+  assert.equal(result.success, false);
+  assert.equal(result.submitted, false);
+  assert.match(result.error, /did not confirm/i);
 });

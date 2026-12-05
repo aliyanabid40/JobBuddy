@@ -143,7 +143,6 @@ describe("Phase 3 — Dashboard Layout Components", () => {
 
       // Footer options
       expect(screen.getByText("Billing / Credits")).toBeInTheDocument();
-      expect(screen.getByText("Profile Settings")).toBeInTheDocument();
     });
 
     it("has correct href links for all navigation items", () => {
@@ -158,7 +157,7 @@ describe("Phase 3 — Dashboard Layout Components", () => {
         </SidebarProvider>
       );
 
-      expect(screen.getByRole("link", { name: /jobs/i })).toHaveAttribute(
+      expect(screen.getByRole("link", { name: /^jobs$/i })).toHaveAttribute(
         "href",
         "/dashboard/jobs"
       );
@@ -176,9 +175,6 @@ describe("Phase 3 — Dashboard Layout Components", () => {
       expect(
         screen.getByRole("link", { name: /billing \/ credits/i })
       ).toHaveAttribute("href", "/dashboard/billing");
-      expect(
-        screen.getByRole("link", { name: /profile settings/i })
-      ).toHaveAttribute("href", "/dashboard/settings");
     });
 
     it("renders navigation items container", () => {

@@ -1,0 +1,636 @@
+/**
+ * @file lib/automation/browserLayer.ts
+ * Part 2: Resilient Browser Layer primitives for AI Apply:
+ *   - OBSERVE-ACT-VERIFY (`observePageState`)
+ *   - SCROLL-AND-SCAN (`scrollAndScanPage`, max 600px per step, iframes + modals)
+ *   - ELEMENT GROUNDING (`locateGroundedElement`, `groundedClick`, `groundedType` with read-back & click-first retry)
+ *   - TOOL-CALL ENFORCEMENT (`enforceToolCallDecision`)
+ */
+
+export const MAX_SCROLL_STEP_PX = 600;
+export const DEFAULT_MAX_SCROLL_STEPS = 25;
+
+export interface GroundedElement {
+  key: string;
+  tag: string;
+  type: string;
+  role: string | null;
+  label: string;
+  name: string;
+  placeholder: string;
+  selector: string | null;
+  value: string;
+  checked: boolean;
+  required: boolean;
+  disabled: boolean;
+  visible: boolean;
+  inModal: boolean;
+  frameUrl: string | null;
+  options?: string[];
+}
+
+export interface ScrollMetrics {
+  scrollY: number;
+  scrollHeight: number;
+  viewportHeight: number;
+  atBottom: boolean;
+}
+
+export interface PageObservation {
+  url: string;
+  title: string;
+  scroll: ScrollMetrics;
+  elements: GroundedElement[];
+  screenshotRef: string | null;
+  screenshotBase64: string | null;
+  summary: string;
+  capturedAt: string;
+}
+
+export interface ScrollAndScanResult {
+  elements: GroundedElement[];
+  scrollSteps: number;
+  reachedBottom: boolean;
+  iframesScanned: number;
+  observations: PageObservation[];
+}
+
+export interface ElementTarget {
+  selector?: string | null;
+  label?: string;
+  role?: string;
+  text?: string;
+  name?: string;
+}
+
+export interface GroundedActionResult {
+  success: boolean;
+  attempts: number;
+  strategy: string;
+  readBackValue?: string | null;
+  error?: string;
+  observation: PageObservation;
+}
+
+export type BrowserToolName =
+  | "navigate"
+  | "scroll_and_scan"
+  | "observe"
+  | "click"
+  | "type"
+  | "select"
+  | "upload_file"
+  | "wait"
+  | "ask_user"
+  | "submit"
+  | "complete_with_evidence";
+
+export interface BrowserToolCall {
+  tool: BrowserToolName;
+  args?: Record<string, unknown>;
+  evidence?: string | null;
+}
+
+export interface AgentIterationResponse {
+  text?: string | null;
+  toolCalls?: BrowserToolCall[];
+}
+
+export interface ToolCallEnforcementResult {
+  accepted: boolean;
+  toolCall: BrowserToolCall | null;
+  reason?: "TEXT_ONLY_REJECTED" | "EMPTY_RESPONSE" | "MISSING_EVIDENCE";
+  retryPrompt?: string;
+}
+
+/**
+ * Minimal page interface satisfied by Stagehand `Page`, Playwright `Page`,
+ * and deterministic mock pages in automated unit tests.
+ */
+export interface ObservablePage {
+  url(): string | Promise<string>;
+  evaluate<R, A = unknown>(fn: (arg: A) => R | Promise<R>, arg?: A): Promise<R>;
+  screenshot?: (options?: { fullPage?: boolean }) => Promise<Buffer | Uint8Array | string>;
+  waitForTimeout?: (ms: number) => Promise<void>;
+  frames?: () => Array<{
+    url(): string;
+    evaluate<R, A = unknown>(fn: (arg: A) => R | Promise<R>, arg?: A): Promise<R>;
+  }>;
+}
+
+/**
+ * Enforce Rule 6: the agent MUST emit a browser tool call every iteration
+ * until a terminal state. Plain text (including "done") is never accepted.
+ */
+export function enforceToolCallDecision(
+  response: AgentIterationResponse
+): ToolCallEnforcementResult {
+  const toolCalls = Array.isArray(response.toolCalls) ? response.toolCalls : [];
+  if (toolCalls.length === 0) {
+    const hasText = Boolean(response.text && response.text.trim().length > 0);
+    return {
+      accepted: false,
+      toolCall: null,
+      reason: hasText ? "TEXT_ONLY_REJECTED" : "EMPTY_RESPONSE",
+      retryPrompt:
+        "Plain-text responses are rejected. You MUST emit a concrete browser tool call " +
+        "(observe, scroll_and_scan, click, type, select, upload_file, ask_user, submit, or complete_with_evidence).",
+    };
+  }
+
+  const firstCall = toolCalls[0];
+  if (
+    firstCall.tool === "complete_with_evidence" &&
+    (!firstCall.evidence || !firstCall.evidence.trim())
+  ) {
+    return {
+      accepted: false,
+      toolCall: null,
+      reason: "MISSING_EVIDENCE",
+      retryPrompt:
+        "Cannot complete without verification evidence. Capture confirmation text, reference number, or final URL first.",
+    };
+  }
+
+  return {
+    accepted: true,
+    toolCall: firstCall,
+  };
+}
+
+function normalizeText(value: string): string {
+  return value.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function buildElementKey(el: Omit<GroundedElement, "key">, index: number): string {
+  const base =
+    el.selector ||
+    `${el.frameUrl ?? "main"}:${el.tag}:${el.type}:${el.name || normalizeText(el.label) || index}`;
+  return base;
+}
+
+/**
+ * Capture a fresh DOM + scroll + screenshot observation from the current page.
+ * Satisfies Rule 1 (OBSERVE-ACT-VERIFY).
+ */
+export async function observePageState(
+  page: ObservablePage,
+  options: {
+    captureScreenshot?: boolean;
+    screenshotRef?: string | null;
+    includeIframes?: boolean;
+  } = {}
+): Promise<PageObservation> {
+  const url = await page.url();
+  const snapshot = await page.evaluate<{
+    title: string;
+    scroll: ScrollMetrics;
+    elements: Array<Omit<GroundedElement, "key" | "frameUrl">>;
+  }>(() => {
+    const scrollY = window.scrollY ?? window.pageYOffset ?? 0;
+    const viewportHeight = window.innerHeight || document.documentElement?.clientHeight || 800;
+    const scrollHeight = Math.max(
+      document.body?.scrollHeight ?? 0,
+      document.documentElement?.scrollHeight ?? 0,
+      viewportHeight
+    );
+    const atBottom = scrollY + viewportHeight >= scrollHeight - 4;
+
+    const isVisible = (el: Element): boolean => {
+      const htmlEl = el as HTMLElement;
+      const style = window.getComputedStyle(htmlEl);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+        return false;
+      }
+      const rect = htmlEl.getBoundingClientRect();
+      return rect.width > 0 || rect.height > 0 || (el as HTMLInputElement).type === "file";
+    };
+
+    const getLabel = (el: Element): string => {
+      const aria = el.getAttribute("aria-label")?.trim();
+      if (aria) return aria;
+      const labelledBy = el.getAttribute("aria-labelledby");
+      if (labelledBy) {
+        const text = labelledBy
+          .split(/\s+/)
+          .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
+          .filter(Boolean)
+          .join(" ");
+        if (text) return text;
+      }
+      const inputEl = el as HTMLInputElement;
+      if (inputEl.labels?.[0]?.textContent?.trim()) {
+        return inputEl.labels[0].textContent.trim();
+      }
+      const id = el.getAttribute("id");
+      if (id) {
+        const labelFor = document.querySelector(`label[for="${CSS.escape(id)}"]`);
+        if (labelFor?.textContent?.trim()) return labelFor.textContent.trim();
+      }
+      const container = el.closest("label, fieldset, [class*='field' i]");
+      const containerText = container?.textContent?.trim();
+      if (containerText) return containerText.slice(0, 160);
+      return (
+        el.getAttribute("placeholder")?.trim() ||
+        el.textContent?.trim().slice(0, 100) ||
+        el.getAttribute("name")?.trim() ||
+        ""
+      );
+    };
+
+    const nodes = Array.from(
+      document.querySelectorAll(
+        "input, select, textarea, button, a[href], [role='button'], [role='combobox'], [role='checkbox'], [role='radio']"
+      )
+    );
+
+    const elements: Array<Omit<GroundedElement, "key" | "frameUrl">> = [];
+    for (const node of nodes) {
+      const tag = node.tagName.toLowerCase();
+      const input = node as HTMLInputElement;
+      const type = (node.getAttribute("type") || (tag === "select" ? "select" : tag)).toLowerCase();
+      if (type === "hidden") continue;
+      const visible = isVisible(node);
+      if (!visible && type !== "file") continue;
+
+      const id = node.getAttribute("id");
+      const name = node.getAttribute("name") || "";
+      let selector: string | null = null;
+      if (id && document.querySelectorAll(`#${CSS.escape(id)}`).length === 1) {
+        selector = `#${CSS.escape(id)}`;
+      } else if (name && document.querySelectorAll(`${tag}[name="${CSS.escape(name)}"]`).length === 1) {
+        selector = `${tag}[name="${CSS.escape(name)}"]`;
+      }
+
+      const options =
+        node instanceof HTMLSelectElement
+          ? Array.from(node.options)
+              .map((opt) => (opt.label || opt.textContent || "").trim())
+              .filter(Boolean)
+          : undefined;
+
+      elements.push({
+        tag,
+        type,
+        role: node.getAttribute("role"),
+        label: getLabel(node),
+        name,
+        placeholder: node.getAttribute("placeholder") || "",
+        selector,
+        value: typeof input.value === "string" ? input.value : "",
+        checked: Boolean(input.checked || node.getAttribute("aria-checked") === "true"),
+        required: node.hasAttribute("required") || node.getAttribute("aria-required") === "true",
+        disabled: Boolean(input.disabled || node.getAttribute("aria-disabled") === "true"),
+        visible,
+        inModal: Boolean(node.closest("[role='dialog'], [aria-modal='true'], dialog")),
+        ...(options ? { options } : {}),
+      });
+    }
+
+    return {
+      title: document.title || "",
+      scroll: { scrollY, scrollHeight, viewportHeight, atBottom },
+      elements,
+    };
+  });
+
+  const allElements: GroundedElement[] = snapshot.elements.map((el, idx) => {
+    const withFrame = { ...el, frameUrl: null };
+    return { ...withFrame, key: buildElementKey(withFrame, idx) };
+  });
+
+  if (options.includeIframes !== false && typeof page.frames === "function") {
+    const frames = page.frames();
+    for (const frame of frames) {
+      const fUrl = frame.url();
+      if (!fUrl || fUrl === url || fUrl === "about:blank") continue;
+      try {
+        const frameEls = await frame.evaluate<Array<Omit<GroundedElement, "key" | "frameUrl">>>(() => {
+          return Array.from(document.querySelectorAll("input, select, textarea, button")).map((node) => {
+            const input = node as HTMLInputElement;
+            const id = node.getAttribute("id");
+            return {
+              tag: node.tagName.toLowerCase(),
+              type: (node.getAttribute("type") || node.tagName).toLowerCase(),
+              role: node.getAttribute("role"),
+              label:
+                node.getAttribute("aria-label") ||
+                input.labels?.[0]?.textContent?.trim() ||
+                node.getAttribute("placeholder") ||
+                node.getAttribute("name") ||
+                node.textContent?.trim().slice(0, 80) ||
+                "",
+              name: node.getAttribute("name") || "",
+              placeholder: node.getAttribute("placeholder") || "",
+              selector: id ? `#${id}` : null,
+              value: typeof input.value === "string" ? input.value : "",
+              checked: Boolean(input.checked),
+              required: node.hasAttribute("required") || node.getAttribute("aria-required") === "true",
+              disabled: Boolean(input.disabled),
+              visible: true,
+              inModal: false,
+            };
+          });
+        });
+        frameEls.forEach((el, idx) => {
+          const withFrame = { ...el, frameUrl: fUrl };
+          allElements.push({ ...withFrame, key: buildElementKey(withFrame, idx) });
+        });
+      } catch {
+        // Cross-origin frame access ignored safely
+      }
+    }
+  }
+
+  let screenshotBase64: string | null = null;
+  if (options.captureScreenshot && typeof page.screenshot === "function") {
+    try {
+      const shot = await page.screenshot({ fullPage: false });
+      screenshotBase64 =
+        typeof shot === "string" ? shot : Buffer.from(shot).toString("base64");
+    } catch {
+      screenshotBase64 = null;
+    }
+  }
+
+  const capturedAt = new Date().toISOString();
+  return {
+    url,
+    title: snapshot.title,
+    scroll: snapshot.scroll,
+    elements: allElements,
+    screenshotRef: options.screenshotRef ?? (screenshotBase64 ? `shot-${Date.now()}` : null),
+    screenshotBase64,
+    summary: `Observed ${allElements.length} interactive element(s) at scrollY=${snapshot.scroll.scrollY}/${snapshot.scroll.scrollHeight} on ${url}`,
+    capturedAt,
+  };
+}
+
+/**
+ * Scroll step-by-step (max 600px per step) until the bottom of the page,
+ * re-scanning interactive elements after every scroll so lazy-loaded fields
+ * and multi-section forms are never missed (Rule 2).
+ */
+export async function scrollAndScanPage(
+  page: ObservablePage,
+  options: {
+    stepPx?: number;
+    maxSteps?: number;
+    settleMs?: number;
+    captureScreenshots?: boolean;
+  } = {}
+): Promise<ScrollAndScanResult> {
+  const stepPx = Math.min(MAX_SCROLL_STEP_PX, Math.max(100, options.stepPx ?? MAX_SCROLL_STEP_PX));
+  const maxSteps = options.maxSteps ?? DEFAULT_MAX_SCROLL_STEPS;
+  const settleMs = options.settleMs ?? 150;
+
+  // Reset to top before starting full scan
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+
+  const deduped = new Map<string, GroundedElement>();
+  const observations: PageObservation[] = [];
+  const iframeUrls = new Set<string>();
+  let reachedBottom = false;
+  let scrollSteps = 0;
+
+  for (let step = 0; step < maxSteps; step += 1) {
+    const obs = await observePageState(page, {
+      captureScreenshot: options.captureScreenshots,
+      includeIframes: true,
+    });
+    observations.push(obs);
+
+    for (const el of obs.elements) {
+      if (el.frameUrl) iframeUrls.add(el.frameUrl);
+      if (!deduped.has(el.key)) {
+        deduped.set(el.key, el);
+      }
+    }
+
+    if (obs.scroll.atBottom) {
+      reachedBottom = true;
+      break;
+    }
+
+    const prevScrollY = obs.scroll.scrollY;
+    const nextScrollY = await page.evaluate<number, number>((delta) => {
+      window.scrollBy(0, delta);
+      return window.scrollY ?? window.pageYOffset ?? 0;
+    }, stepPx);
+    scrollSteps += 1;
+
+    if (settleMs > 0 && typeof page.waitForTimeout === "function") {
+      await page.waitForTimeout(settleMs);
+    }
+
+    // Guard against pages where scrollY cannot advance further
+    if (nextScrollY === prevScrollY) {
+      const finalCheck = await observePageState(page, { includeIframes: true });
+      observations.push(finalCheck);
+      for (const el of finalCheck.elements) {
+        if (!deduped.has(el.key)) deduped.set(el.key, el);
+      }
+      reachedBottom = finalCheck.scroll.atBottom || nextScrollY + finalCheck.scroll.viewportHeight >= finalCheck.scroll.scrollHeight - 4;
+      break;
+    }
+  }
+
+  return {
+    elements: Array.from(deduped.values()),
+    scrollSteps,
+    reachedBottom,
+    iframesScanned: iframeUrls.size,
+    observations,
+  };
+}
+
+/**
+ * Locate an interactive element by selector, accessible role, label, name, or visible text,
+ * and scroll it into view before acting (Rule 3).
+ */
+export async function locateGroundedElement(
+  page: ObservablePage,
+  target: ElementTarget
+): Promise<{ found: boolean; selector: string | null; tag: string | null; label: string | null }> {
+  return page.evaluate((t) => {
+    const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+    let match: HTMLElement | null = null;
+
+    if (t.selector) {
+      match = document.querySelector<HTMLElement>(t.selector);
+    }
+
+    if (!match) {
+      const candidates = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          "input, select, textarea, button, a[href], [role='button'], [role='combobox'], [role='checkbox'], [role='radio']"
+        )
+      );
+
+      for (const el of candidates) {
+        const role = el.getAttribute("role");
+        if (t.role && role !== t.role) continue;
+        if (t.name && el.getAttribute("name") === t.name) {
+          match = el;
+          break;
+        }
+        const aria = el.getAttribute("aria-label") || "";
+        const id = el.getAttribute("id");
+        const labelFor = id ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent || "" : "";
+        const wrappedLabel = el.closest("label")?.textContent || "";
+        const placeholder = el.getAttribute("placeholder") || "";
+        const text = el.textContent || "";
+        const combined = norm(`${aria} ${labelFor} ${wrappedLabel} ${placeholder} ${text}`);
+
+        if (t.label && combined.includes(norm(t.label))) {
+          match = el;
+          break;
+        }
+        if (t.text && norm(text).includes(norm(t.text))) {
+          match = el;
+          break;
+        }
+      }
+    }
+
+    if (!match) {
+      return { found: false, selector: null, tag: null, label: null };
+    }
+
+    if (typeof match.scrollIntoView === "function") {
+      match.scrollIntoView({ block: "center" });
+    }
+
+    const id = match.getAttribute("id");
+    const name = match.getAttribute("name");
+    const tag = match.tagName.toLowerCase();
+    const resolvedSelector =
+      t.selector ||
+      (id ? `#${CSS.escape(id)}` : name ? `${tag}[name="${CSS.escape(name)}"]` : null);
+
+    return {
+      found: true,
+      selector: resolvedSelector,
+      tag,
+      label: match.getAttribute("aria-label") || match.textContent?.trim() || name || null,
+    };
+  }, target);
+}
+
+/**
+ * Click a grounded element and return a fresh post-action observation (Rules 1 & 3).
+ */
+export async function groundedClick(
+  page: ObservablePage,
+  target: ElementTarget
+): Promise<GroundedActionResult> {
+  const located = await locateGroundedElement(page, target);
+  if (!located.found) {
+    const observation = await observePageState(page);
+    return {
+      success: false,
+      attempts: 1,
+      strategy: "grounded_click",
+      error: `Element not found for target ${JSON.stringify(target)}`,
+      observation,
+    };
+  }
+
+  const clicked = await page.evaluate((selOrTarget) => {
+    const el = selOrTarget.selector
+      ? document.querySelector<HTMLElement>(selOrTarget.selector)
+      : null;
+    if (!el) return false;
+    el.focus?.();
+    el.click();
+    return true;
+  }, { selector: located.selector });
+
+  const observation = await observePageState(page);
+  return {
+    success: clicked,
+    attempts: 1,
+    strategy: "grounded_click",
+    ...(clicked ? {} : { error: "Matched element could not be clicked" }),
+    observation,
+  };
+}
+
+/**
+ * Type a value into a grounded input, READ IT BACK to confirm, and retry once
+ * with click-first-then-type if the read-back does not match (Rule 3).
+ */
+export async function groundedType(
+  page: ObservablePage,
+  target: ElementTarget,
+  value: string
+): Promise<GroundedActionResult> {
+  const located = await locateGroundedElement(page, target);
+  if (!located.found || !located.selector) {
+    const observation = await observePageState(page);
+    return {
+      success: false,
+      attempts: 1,
+      strategy: "direct_type",
+      readBackValue: null,
+      error: `Input element not found for target ${JSON.stringify(target)}`,
+      observation,
+    };
+  }
+
+  const setAndReadBack = async (
+    selector: string,
+    val: string,
+    clickFirst: boolean
+  ): Promise<string | null> => {
+    return page.evaluate(
+      ({ sel, text, click }) => {
+        const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(sel);
+        if (!el) return null;
+        if (click) {
+          el.click();
+        }
+        el.focus?.();
+        el.value = text;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        return el.value;
+      },
+      { sel: selector, text: val, click: clickFirst }
+    );
+  };
+
+  // Attempt 1: direct type + read back
+  const firstRead = await setAndReadBack(located.selector, value, false);
+  if (firstRead !== null && normalizeText(firstRead) === normalizeText(value)) {
+    const observation = await observePageState(page);
+    return {
+      success: true,
+      attempts: 1,
+      strategy: "direct_type",
+      readBackValue: firstRead,
+      observation,
+    };
+  }
+
+  // Attempt 2 (Rule 3): retry once with click-first-then-type
+  const secondRead = await setAndReadBack(located.selector, value, true);
+  const observation = await observePageState(page);
+  const matched =
+    secondRead !== null && normalizeText(secondRead) === normalizeText(value);
+
+  return {
+    success: matched,
+    attempts: 2,
+    strategy: "click_first_then_type",
+    readBackValue: secondRead,
+    ...(matched
+      ? {}
+      : {
+          error: `Read-back mismatch after retry: expected "${value}", got "${secondRead ?? ""}"`,
+        }),
+    observation,
+  };
+}

@@ -3,7 +3,11 @@
 import React from "react";
 import Image from "next/image";
 import type { Platform } from "@/lib/jobs/types";
+import { PLATFORM_LOGOS } from "@/lib/jobs/platform-logos";
 import { Check } from "lucide-react";
+
+// Re-exported from the shared module so existing imports keep working.
+export { PLATFORM_LOGOS };
 
 interface PlatformConfig {
   id: Platform;
@@ -13,13 +17,6 @@ interface PlatformConfig {
   domain: string;
   logoHeight: number;
 }
-
-export const PLATFORM_LOGOS: Record<Platform, string> = {
-  greenhouse: "/Greenhouse_idSm4tqno2_1.png",
-  lever: "/Lever.png",
-  workable: "/Workable_Logo_1.png",
-  wellfound: "/Wellfound_idDv186p4l_1.png",
-};
 
 const PLATFORMS: PlatformConfig[] = [
   {

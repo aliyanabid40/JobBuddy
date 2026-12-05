@@ -15,6 +15,9 @@ import {
   ParsedResumeData,
 } from "./schema";
 import { calculateProfileCompleteness } from "./completeness";
+import { isValidUrl } from "@/lib/profile/completeness";
+import { inngest } from "@/lib/inngest/client";
+import { ResumeAtsAnalyzeEvent, ResumeAtsAnalyzeEventSchema } from "@/lib/inngest/events";
 import { z } from "zod";
 
 export type ActionResult<T = unknown> =
@@ -259,6 +262,20 @@ export async function uploadAndParseResume(formData: FormData): Promise<ActionRe
       .update({ parse_status: "done" })
       .eq("id", resumeId);
 
+    // 7. Trigger background ATS analysis (non-blocking — never fails upload/parse)
+    try {
+      await inngest.send({
+        id: `ats-analyze-${resumeId}`,
+        name: ResumeAtsAnalyzeEvent.name,
+        data: ResumeAtsAnalyzeEventSchema.parse({
+          resumeId,
+          userId: user.id,
+        }),
+      });
+    } catch (atsErr) {
+      console.warn("[uploadAndParseResume] Failed to queue ATS analysis:", atsErr);
+    }
+
     revalidatePath("/dashboard", "layout");
     revalidatePath("/dashboard/profile", "page");
     revalidatePath("/dashboard/resume", "page");
@@ -355,6 +372,19 @@ export async function updatePersonalInfo(data: unknown): Promise<ActionResult<{ 
       return { ok: false, error: parsed.error.issues[0]?.message || "Invalid profile data" };
     }
 
+    if (!parsed.data.full_name?.trim()) {
+      return { ok: false, error: "Full name is required." };
+    }
+    if (!parsed.data.email?.trim()) {
+      return { ok: false, error: "Email address is required." };
+    }
+    if (!parsed.data.phone?.trim()) {
+      return { ok: false, error: "Phone number is required." };
+    }
+    if (!parsed.data.location?.trim()) {
+      return { ok: false, error: "Location is required." };
+    }
+
     const supabase = await createClient();
     const {
       data: { user },
@@ -403,6 +433,10 @@ export async function saveSkills(skills: unknown): Promise<ActionResult<{ succes
       return { ok: false, error: parsed.error.issues[0]?.message || "Invalid skills data" };
     }
 
+    if (parsed.data.length === 0 || !parsed.data.some((s) => s.name?.trim())) {
+      return { ok: false, error: "At least one skill is required." };
+    }
+
     const supabase = await createClient();
     const {
       data: { user },
@@ -439,6 +473,15 @@ export async function saveExperiences(experiences: unknown): Promise<ActionResul
     const parsed = schema.safeParse(experiences);
     if (!parsed.success) {
       return { ok: false, error: parsed.error.issues[0]?.message || "Invalid experiences data" };
+    }
+
+    if (parsed.data.length === 0) {
+      return { ok: false, error: "At least one work experience entry is required." };
+    }
+    for (const [idx, e] of parsed.data.entries()) {
+      if (!e.company?.trim()) return { ok: false, error: `Experience ${idx + 1}: Company is required.` };
+      if (!e.title?.trim()) return { ok: false, error: `Experience ${idx + 1}: Job title is required.` };
+      if (!e.start_date?.trim()) return { ok: false, error: `Experience ${idx + 1}: Start date is required.` };
     }
 
     const supabase = await createClient();
@@ -482,6 +525,14 @@ export async function saveEducations(educations: unknown): Promise<ActionResult<
     const parsed = schema.safeParse(educations);
     if (!parsed.success) {
       return { ok: false, error: parsed.error.issues[0]?.message || "Invalid education data" };
+    }
+
+    if (parsed.data.length === 0) {
+      return { ok: false, error: "At least one education entry is required." };
+    }
+    for (const [idx, ed] of parsed.data.entries()) {
+      if (!ed.institution?.trim()) return { ok: false, error: `Education ${idx + 1}: Institution is required.` };
+      if (!ed.degree?.trim()) return { ok: false, error: `Education ${idx + 1}: Degree is required.` };
     }
 
     const supabase = await createClient();
@@ -534,6 +585,18 @@ export async function saveProjects(projects: unknown): Promise<ActionResult<{ su
     await supabase.from("projects").delete().eq("user_id", user.id);
 
     if (parsed.data.length > 0) {
+      for (const [idx, p] of parsed.data.entries()) {
+        if (!p.title?.trim()) {
+          return { ok: false, error: `Project ${idx + 1}: Title is required.` };
+        }
+        if (!p.description?.trim()) {
+          return { ok: false, error: `Project ${idx + 1}: Description is required.` };
+        }
+        if (!p.url?.trim() || !isValidUrl(p.url)) {
+          return { ok: false, error: `Project ${idx + 1}: A valid URL (e.g. https://...) is required.` };
+        }
+      }
+
       const rows = parsed.data.map((p) => ({
         user_id: user.id,
         title: p.title.trim(),
@@ -574,6 +637,21 @@ export async function saveCertifications(certifications: unknown): Promise<Actio
     await supabase.from("certifications").delete().eq("user_id", user.id);
 
     if (parsed.data.length > 0) {
+      for (const [idx, c] of parsed.data.entries()) {
+        if (!c.name?.trim()) {
+          return { ok: false, error: `Certification ${idx + 1}: Name is required.` };
+        }
+        if (!c.issuer?.trim()) {
+          return { ok: false, error: `Certification ${idx + 1}: Issuer is required.` };
+        }
+        if (!c.issue_date?.trim()) {
+          return { ok: false, error: `Certification ${idx + 1}: Issue date is required.` };
+        }
+        if (!c.credential_url?.trim() || !isValidUrl(c.credential_url)) {
+          return { ok: false, error: `Certification ${idx + 1}: A valid Credential URL (e.g. https://...) is required.` };
+        }
+      }
+
       const rows = parsed.data.map((c) => ({
         user_id: user.id,
         name: c.name.trim(),

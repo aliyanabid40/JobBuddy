@@ -17,13 +17,14 @@ export interface SessionLaunchFlags {
   proxies: boolean;
   /** Verified / advanced-stealth browsing. Plan-limited. */
   advancedStealth: boolean;
-  /** Keep the session alive after disconnecting. Plan-limited. */
-  keepAlive: boolean;
 }
 
 export interface SessionLaunchOptions {
   proxies?: boolean;
-  keepAlive?: boolean;
+  /** Browserbase session lifetime in seconds. */
+  api_timeout: number;
+  /** Preserve the remote browser when the automation connection disconnects. */
+  keepAlive: true;
   browserSettings: {
     solveCaptchas: boolean;
     recordSession: boolean;
@@ -36,8 +37,8 @@ const truthy = (value: string | undefined): boolean =>
   value?.trim().toLowerCase() === "true";
 
 /**
- * Plan-limited flags, all default OFF. Read from BROWSERBASE_* env vars only:
- *   BROWSERBASE_PROXIES, BROWSERBASE_ADVANCED_STEALTH, BROWSERBASE_KEEP_ALIVE
+ * Optional plan-limited features default OFF. CAPTCHA handoff always requires
+ * keepAlive, so that session setting is enabled independently of env flags.
  */
 export function readSessionLaunchFlags(
   env: NodeJS.ProcessEnv = process.env
@@ -45,7 +46,6 @@ export function readSessionLaunchFlags(
   return {
     proxies: truthy(env.BROWSERBASE_PROXIES),
     advancedStealth: truthy(env.BROWSERBASE_ADVANCED_STEALTH),
-    keepAlive: truthy(env.BROWSERBASE_KEEP_ALIVE),
   };
 }
 
@@ -60,7 +60,11 @@ export function buildSessionLaunchOptions(
 ): SessionLaunchOptions {
   return {
     ...(flags.proxies ? { proxies: true } : {}),
-    ...(flags.keepAlive ? { keepAlive: true } : {}),
+    // Resume a human CAPTCHA solution in the same browser, not a new session.
+    keepAlive: true,
+    // 10m human gate + time to finish the current AI phase and reconnect.
+    // The Inngest pause releases the session if the user does not resume.
+    api_timeout: 30 * 60,
     browserSettings: {
       solveCaptchas: true,
       recordSession: true,
@@ -89,18 +93,61 @@ export interface SessionFailure {
 const PLAN_HINT =
   /plan|feature|not\s+available|upgrade|subscription|entitle|quota|exceed/i;
 const TRANSIENT_HINT =
-  /timed out|timeout|etimedout|econnreset|econnrefused|fetch failed|network|socket/i;
+  /timed out|timeout|etimedout|econnreset|econnrefused|fetch failed|network|socket|connection error|connect.?timeout|und_err|socket hang up|eai_again|enotfound|epipe|other side closed/i;
 
-function statusOf(error: unknown): number | undefined {
-  if (error && typeof error === "object" && "status" in error) {
-    const status = (error as { status?: unknown }).status;
-    if (typeof status === "number") return status;
+const MESSAGE_KEYS = ["message", "error", "detail"] as const;
+const STATUS_KEYS = ["status", "statusCode", "status_code"] as const;
+
+/**
+ * Collect the message from an error and every `cause` it wraps. Stagehand
+ * reports a failed extension upload as its own generic `Error` and keeps the
+ * real network failure in `cause`, so the top-level message alone is not enough
+ * to classify the failure. A `cause` is not always an `Error` — SDKs frequently
+ * attach a plain response body — so string fields are read from those too.
+ */
+function messageOf(error: unknown): string {
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    if (current instanceof Error && current.message) {
+      parts.push(current.message);
+    } else {
+      const record = current as Record<string, unknown>;
+      for (const key of MESSAGE_KEYS) {
+        const value = record[key];
+        if (typeof value === "string" && value.trim()) parts.push(value);
+      }
+    }
+    current = (current as { cause?: unknown }).cause;
   }
-  return undefined;
+  if (parts.length === 0) parts.push(String(error));
+  return parts.join(" | ");
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+/**
+ * Status code from the error or any error it wraps. Reads the property names
+ * used by common SDK shapes (`status`, `statusCode`, `status_code`) and the
+ * nested `response.status` of fetch-style errors.
+ */
+function statusOf(error: unknown): number | undefined {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    for (const key of STATUS_KEYS) {
+      if (typeof record[key] === "number") return record[key] as number;
+    }
+    const response = record.response;
+    if (response && typeof response === "object") {
+      const status = (response as { status?: unknown }).status;
+      if (typeof status === "number") return status;
+    }
+    current = record.cause;
+  }
+  return undefined;
 }
 
 /**

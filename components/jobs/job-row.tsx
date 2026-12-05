@@ -14,6 +14,13 @@ import { CompanyLogo } from "./company-logo";
 import { ApplyDialog } from "./apply-dialog";
 import { MissingInfoDialog } from "@/components/applications/missing-info-dialog";
 import { ApplicationDetailsDrawer } from "@/components/applications/application-details-drawer";
+import { MatchDetailsSheet } from "./match-details-sheet";
+import { LowMatchConfirmDialog } from "./low-match-confirm-dialog";
+import { CoverLetterDialog } from "./cover-letter-dialog";
+import { getMatchBadgeColor, MATCH_THRESHOLD } from "@/config/match";
+import { getMockMatchDetails, type JobMatchDetails } from "@/lib/mocks/match";
+import type { JobMatchScoreRecord } from "@/lib/jobs/ai-match";
+import { MatchBadgeSkeleton } from "./jobs-skeleton";
 import { Button } from "@/components/ui/button";
 import {
   cleanJobTitle,
@@ -36,6 +43,7 @@ import {
   Loader2,
   RotateCcw,
   Sparkles,
+  FileText,
 } from "lucide-react";
 import type { FieldMapping } from "@/lib/automation-types";
 import { SmartText } from "@/components/ui/smart-text";
@@ -68,6 +76,7 @@ export interface JobApplicationSummary {
   job_id: string;
   status: string;
   status_message: string | null;
+  error_log?: string | null;
   missing_fields?: FieldMapping[] | null;
   created_at: string;
   updated_at: string;
@@ -78,6 +87,8 @@ interface JobRowProps {
   application?: JobApplicationSummary | null;
   onSaveToggled?: (jobId: string, saved_status: boolean) => void;
   onApplicationUpdated?: () => void;
+  isScoring?: boolean;
+  aiMatchScore?: JobMatchScoreRecord | null;
 }
 
 function formatRelativeTime(isoString: string): string {
@@ -96,6 +107,8 @@ export function JobRow({
   application,
   onSaveToggled,
   onApplicationUpdated,
+  isScoring = false,
+  aiMatchScore = null,
 }: JobRowProps) {
   const [isSaved, setIsSaved] = useState(
     Boolean(job.saved_status ?? job.is_saved)
@@ -103,6 +116,10 @@ export function JobRow({
   const [isPending, startTransition] = useTransition();
   const [showMissingInfoDialog, setShowMissingInfoDialog] = useState(false);
   const [showApplicationDetails, setShowApplicationDetails] = useState(false);
+  const [showMatchDetails, setShowMatchDetails] = useState(false);
+  const [showLowMatchConfirm, setShowLowMatchConfirm] = useState(false);
+  const [openApplyDialog, setOpenApplyDialog] = useState(false);
+  const [showCoverLetter, setShowCoverLetter] = useState(false);
 
   const platformInfo = PLATFORM_META[job.platform] ?? {
     label: job.platform,
@@ -119,16 +136,30 @@ export function JobRow({
   const relativeTime = formatPostedRelativeDate(job.posted_at);
   const cleanedSkills = cleanSkillTags(job.tags);
 
-  const matchPercent = Math.min(Math.max(job.match_score ?? 0, 0), 100);
+  const matchPercent = Math.min(
+    Math.max(aiMatchScore?.score ?? job.match_score ?? 0, 0),
+    100
+  );
   const targetUrl = job.job_url || job.source_url || job.url || "#";
+  const badgeStyle = getMatchBadgeColor(matchPercent);
+  const matchDetails: JobMatchDetails = aiMatchScore
+    ? {
+        jobId: job.id,
+        score: aiMatchScore.score,
+        breakdown: aiMatchScore.breakdown,
+        matchedKeywords: aiMatchScore.matched_keywords,
+        missingKeywords: aiMatchScore.missing_keywords,
+        tips: aiMatchScore.tips,
+        isEstimated: aiMatchScore.jd_quality === "estimated",
+      }
+    : getMockMatchDetails(job.id, matchPercent);
 
-  let tierLabel = "Potential match";
-  if (matchPercent >= 90) {
-    tierLabel = "Excellent match";
-  } else if (matchPercent >= 80) {
-    tierLabel = "Strong match";
-  } else if (matchPercent >= 70) {
-    tierLabel = "Fair match";
+  function handleApplyClick() {
+    if (matchPercent < MATCH_THRESHOLD) {
+      setShowLowMatchConfirm(true);
+    } else {
+      setOpenApplyDialog(true);
+    }
   }
 
   function handleSaveToggle() {
@@ -265,16 +296,15 @@ export function JobRow({
                 <SmartText text={displayTitle} lines={2} className="block" />
               </div>
             )}
-            {(isNeedsInfo || isFailed) && application?.status_message && (
+            {(isNeedsInfo || isFailed) && (application?.error_log || application?.status_message) && (
               <p
-                className={`min-w-0 text-xs leading-relaxed ${
-                  isFailed
-                    ? "text-destructive"
-                    : "text-warning"
-                }`}
-                title={application.status_message}
+                className={`min-w-0 text-xs leading-relaxed ${isFailed
+                  ? "text-destructive"
+                  : "text-warning"
+                  }`}
+                title={application.error_log || application.status_message || undefined}
               >
-                <SmartText text={application.status_message} lines={2} className="block" />
+                <SmartText text={application.error_log || application.status_message || ""} lines={2} className="block" />
               </p>
             )}
 
@@ -330,31 +360,51 @@ export function JobRow({
         <div className="flex flex-col sm:flex-row lg:flex-row items-stretch sm:items-center justify-between lg:justify-end gap-4 pt-3 lg:pt-0 border-t border-border lg:border-0">
 
           {/* Right Zone A: Match Info */}
-          <div className="w-full sm:w-[180px] lg:w-[190px] space-y-1 flex-shrink-0">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-sm text-accent-text">
-                {matchPercent}% Match
-              </span>
-            </div>
+          <div className="w-full sm:w-[180px] lg:w-[190px] space-y-1.5 flex-shrink-0">
+            {isScoring ? (
+              <MatchBadgeSkeleton />
+            ) : (
+              <>
+                <div className="flex items-center justify-between text-xs">
+                  <span className={`font-bold text-sm ${badgeStyle.badgeText}`}>
+                    {matchPercent}% Match
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowMatchDetails(true)}
+                    className="text-[10px] font-semibold text-muted-foreground hover:text-accent-text underline underline-offset-2 transition-colors cursor-pointer"
+                  >
+                    View details
+                  </button>
+                </div>
 
-            <div className="h-1.5 w-full rounded-full bg-progress-track overflow-hidden">
-              <div
-                className="h-full rounded-full bg-accent transition-all duration-500"
-                style={{ width: `${matchPercent}%` }}
-              />
-            </div>
+                <div className="h-1.5 w-full rounded-full bg-progress-track overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${badgeStyle.progressBg} transition-all duration-500`}
+                    style={{ width: `${matchPercent}%` }}
+                  />
+                </div>
 
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold text-accent-text">
-                {tierLabel}
-              </span>
-            </div>
+                <div className="flex items-center justify-between text-[11px] gap-1">
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${badgeStyle.badgeBg} ${badgeStyle.badgeBorder} ${badgeStyle.badgeText}`}
+                  >
+                    {badgeStyle.label}
+                  </span>
+                  {aiMatchScore?.jd_quality === "estimated" && (
+                    <span className="text-[10px] text-amber-500 font-medium">
+                      Estimated
+                    </span>
+                  )}
+                </div>
 
-            {relativeTime && (
-              <div className="flex items-center gap-1 text-[11px] text-muted-foreground pt-0.5">
-                <Clock className="w-3 h-3 text-muted-foreground flex-shrink-0" />
-                <span suppressHydrationWarning>Posted {relativeTime}</span>
-              </div>
+                {relativeTime && (
+                  <div className="flex items-center gap-1 text-[11px] text-muted-foreground pt-0.5">
+                    <Clock className="w-3 h-3 text-muted-foreground flex-shrink-0" />
+                    <span suppressHydrationWarning>Posted {relativeTime}</span>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -420,16 +470,29 @@ export function JobRow({
                 }
               />
             ) : (
-              <ApplyDialog
-                jobId={job.id}
-                url={targetUrl}
-                title={titleText}
-                company={job.company}
-                companyLogo={job.company_logo}
-                locations={locationText ? [locationText] : []}
-                workMode={workMode}
-                existingApplicationId={application?.id}
-              />
+              <>
+                <button
+                  type="button"
+                  onClick={handleApplyClick}
+                  className="flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-accent text-accent-foreground hover:bg-accent-hover transition-colors shadow-xs cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Apply Now</span>
+                </button>
+                <ApplyDialog
+                  jobId={job.id}
+                  url={targetUrl}
+                  title={titleText}
+                  company={job.company}
+                  companyLogo={job.company_logo}
+                  locations={locationText ? [locationText] : []}
+                  workMode={workMode}
+                  existingApplicationId={application?.id}
+                  controlledOpen={openApplyDialog}
+                  onControlledOpenChange={setOpenApplyDialog}
+                  confirmLowMatch={matchPercent < MATCH_THRESHOLD}
+                />
+              </>
             )}
 
             {/* Save button */}
@@ -438,18 +501,26 @@ export function JobRow({
               id={`save-job-btn-${job.id}`}
               onClick={handleSaveToggle}
               disabled={isPending}
-              className={`flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 ${
-                isSaved
-                  ? "bg-accent-soft border border-accent-border text-accent-text"
-                  : "bg-card border border-border text-foreground hover:bg-muted"
-              }`}
+              className={`flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 ${isSaved
+                ? "bg-accent-soft border border-accent-border text-accent-text"
+                : "bg-card border border-border text-foreground hover:bg-muted"
+                }`}
             >
               <Bookmark
-                className={`w-3.5 h-3.5 ${
-                  isSaved ? "fill-accent-text text-accent-text" : "text-muted-foreground"
-                }`}
+                className={`w-3.5 h-3.5 ${isSaved ? "fill-accent-text text-accent-text" : "text-muted-foreground"
+                  }`}
               />
               <span>{isSaved ? "Saved" : "Save"}</span>
+            </button>
+
+            {/* Cover Letter button */}
+            <button
+              type="button"
+              onClick={() => setShowCoverLetter(true)}
+              className="flex-1 sm:flex-none w-full h-8 px-3 rounded-lg text-[11px] font-semibold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Cover Letter</span>
             </button>
           </div>
 
@@ -478,17 +549,48 @@ export function JobRow({
         application={
           application
             ? {
-                ...application,
-                job_title: titleText,
-                company: job.company,
-                platform: job.platform,
-                job_url: targetUrl,
-                created_at: application.created_at,
-                updated_at: application.updated_at,
-              }
+              ...application,
+              job_title: titleText,
+              company: job.company,
+              platform: job.platform,
+              job_url: targetUrl,
+              created_at: application.created_at,
+              updated_at: application.updated_at,
+            }
             : null
         }
         onFillMissingInfo={() => setShowMissingInfoDialog(true)}
+      />
+
+      {/* Match Details Sheet */}
+      <MatchDetailsSheet
+        open={showMatchDetails}
+        onOpenChange={setShowMatchDetails}
+        jobTitle={titleText}
+        company={job.company}
+        matchDetails={matchDetails}
+      />
+
+      {/* Low Match Confirmation Dialog before AI apply */}
+      <LowMatchConfirmDialog
+        open={showLowMatchConfirm}
+        onOpenChange={setShowLowMatchConfirm}
+        score={matchPercent}
+        jobTitle={titleText}
+        company={job.company}
+        onConfirm={() => {
+          setShowLowMatchConfirm(false);
+          setOpenApplyDialog(true);
+        }}
+      />
+
+      {/* Cover Letter Dialog */}
+      <CoverLetterDialog
+        open={showCoverLetter}
+        onOpenChange={setShowCoverLetter}
+        jobId={job.id}
+        jobTitle={titleText}
+        company={job.company}
       />
     </article>
   );

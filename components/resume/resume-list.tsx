@@ -15,6 +15,7 @@ import {
   Loading03Icon,
 } from "@hugeicons/core-free-icons";
 import { useRouter } from "next/navigation";
+import { AtsScoreCard } from "./ats-score-card";
 
 interface ResumeListProps {
   initialResumes: ResumeListItem[];
@@ -118,10 +119,10 @@ export function ResumeList({ initialResumes }: ResumeListProps) {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
         <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-zinc-50">
+          <h1 className="text-3xl font-extrabold tracking-tight text-foreground">
             Resumes
           </h1>
-          <p className="text-zinc-500 dark:text-zinc-400 mt-1 text-sm">
+          <p className="text-muted-foreground mt-1 text-sm">
             Manage your uploaded resumes stored in Supabase private storage and parsed with Gemini AI.
           </p>
         </div>
@@ -141,7 +142,7 @@ export function ResumeList({ initialResumes }: ResumeListProps) {
           <Button
             onClick={() => fileInputRef.current?.click()}
             disabled={isUploading}
-            className="bg-[#ACF417] text-black font-semibold hover:bg-[#ACF417]/90 rounded-xl px-5 py-2.5 shadow-md flex items-center gap-2"
+            className="bg-accent text-accent-foreground font-semibold hover:bg-accent-hover rounded-xl px-5 py-2.5 shadow-md flex items-center gap-2"
           >
             {isUploading ? (
               <>
@@ -160,11 +161,11 @@ export function ResumeList({ initialResumes }: ResumeListProps) {
 
       {/* Uploading progress notification */}
       {isUploading && (
-        <div className="flex items-center gap-3 p-4 text-xs rounded-xl bg-[#ACF417]/10 border border-[#ACF417]/30 text-zinc-800 dark:text-zinc-200">
-          <HugeiconsIcon icon={Loading03Icon} size={18} className="animate-spin text-[#ACF417] shrink-0" />
+        <div className="flex items-center gap-3 p-4 text-xs rounded-xl bg-accent-soft border border-accent-border text-foreground">
+          <HugeiconsIcon icon={Loading03Icon} size={18} className="animate-spin text-accent-text shrink-0" />
           <div>
-            <p className="font-semibold text-sm text-zinc-900 dark:text-zinc-100">Uploading & Parsing Resume...</p>
-            <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">
+            <p className="font-semibold text-sm text-foreground">Uploading & Parsing Resume...</p>
+            <p className="text-muted-foreground mt-0.5">
               Gemini AI is reading your document and extracting work experiences, skills, and education. This takes approximately 10–15 seconds.
             </p>
           </div>
@@ -173,27 +174,30 @@ export function ResumeList({ initialResumes }: ResumeListProps) {
 
       {/* Error notification */}
       {uploadError && (
-        <div className="flex items-start justify-between gap-3 p-4 text-xs rounded-xl bg-red-950/60 border border-red-800 text-red-200">
+        <div className="flex items-start justify-between gap-3 p-4 text-xs rounded-xl bg-error-soft border border-error-border text-error">
           <div className="flex items-start gap-2.5">
-            <HugeiconsIcon icon={AlertCircleIcon} size={18} className="shrink-0 text-red-400 mt-0.5" />
+            <HugeiconsIcon icon={AlertCircleIcon} size={18} className="shrink-0 text-error mt-0.5" />
             <div>
-              <p className="font-semibold text-sm text-red-300">Upload Issue</p>
-              <p className="text-red-300/90 mt-0.5">{uploadError}</p>
+              <p className="font-semibold text-sm text-error">Upload Issue</p>
+              <p className="text-error/90 mt-0.5">{uploadError}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setUploadError(null)}
-            className="text-red-400 hover:text-red-200 text-xs font-semibold px-2 py-1 rounded"
+            className="text-error hover:opacity-80 text-xs font-semibold px-2 py-1 rounded"
           >
             Dismiss
           </button>
         </div>
       )}
 
+      {/* ATS Score Card (Feature 2) */}
+      <AtsScoreCard hasResume={resumes.length > 0} latestResumeId={resumes[0]?.id ?? null} />
+
       {/* Resumes List */}
-      <Card className="border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 shadow-sm rounded-2xl overflow-hidden">
-        <CardHeader className="pb-3 border-b border-zinc-200 dark:border-zinc-800">
+      <Card className="border-border bg-card shadow-sm rounded-2xl overflow-hidden">
+        <CardHeader className="pb-3 border-b border-border">
           <CardTitle className="text-base font-semibold">Uploaded Documents</CardTitle>
           <CardDescription className="text-xs">
             Documents parsed into your job application candidate profile.
@@ -202,45 +206,45 @@ export function ResumeList({ initialResumes }: ResumeListProps) {
         <CardContent className="p-0">
           {resumes.length === 0 ? (
             <div className="text-center py-16 px-4 space-y-3">
-              <div className="h-12 w-12 rounded-2xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center mx-auto text-zinc-400">
+              <div className="h-12 w-12 rounded-2xl bg-muted flex items-center justify-center mx-auto text-muted-foreground">
                 <HugeiconsIcon icon={File01Icon} size={24} />
               </div>
               <div>
-                <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                <p className="text-sm font-semibold text-foreground">
                   No resumes uploaded yet
                 </p>
-                <p className="text-xs text-zinc-500 mt-1 max-w-sm mx-auto">
+                <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
                   Upload your resume in PDF or DOCX format to populate your profile and enable AI job applications.
                 </p>
               </div>
               <Button
                 onClick={() => fileInputRef.current?.click()}
-                className="bg-[#ACF417] text-black font-semibold hover:bg-[#ACF417]/90 rounded-xl text-xs px-4 py-2 mt-2"
+                className="bg-accent text-accent-foreground font-semibold hover:bg-accent-hover rounded-xl text-xs px-4 py-2 mt-2"
               >
                 Upload Resume
               </Button>
             </div>
           ) : (
-            <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+            <div className="divide-y divide-border">
               {resumes.map((resume) => (
                 <div
                   key={resume.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 gap-4 hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition-colors"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 gap-4 hover:bg-muted transition-colors"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="h-11 w-11 rounded-xl bg-[#ACF417]/15 border border-[#ACF417]/30 flex items-center justify-center text-[#ACF417] shrink-0">
+                    <div className="h-11 w-11 rounded-xl bg-accent-soft border border-accent-border flex items-center justify-center text-accent-text shrink-0">
                       <HugeiconsIcon icon={File01Icon} size={22} />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                        <p className="text-sm font-semibold text-foreground truncate">
                           {resume.file_name}
                         </p>
-                        <span className="uppercase text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
+                        <span className="uppercase text-[10px] font-bold px-1.5 py-0.5 rounded bg-muted text-foreground">
                           {resume.file_type}
                         </span>
                       </div>
-                      <div className="flex items-center gap-3 text-xs text-zinc-500 mt-0.5">
+                      <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
                         <span>{formatFileSize(resume.file_size)}</span>
                         <span>•</span>
                         <span>Uploaded {formatDate(resume.created_at)}</span>
@@ -251,17 +255,17 @@ export function ResumeList({ initialResumes }: ResumeListProps) {
                   <div className="flex items-center gap-3 self-end sm:self-center shrink-0">
                     {/* Status Badge */}
                     {resume.parse_status === "done" ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-[#ACF417]/15 text-[#ACF417] border border-[#ACF417]/30">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-success-soft text-success border border-success-border">
                         <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} />
                         Parsed & Synced
                       </span>
                     ) : resume.parse_status === "parsing" ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-warning-soft text-warning border border-warning-border">
                         <HugeiconsIcon icon={Loading03Icon} size={14} className="animate-spin" />
                         Parsing...
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-red-500/15 text-red-400 border border-red-500/30">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-error-soft text-error border border-error-border">
                         <HugeiconsIcon icon={AlertCircleIcon} size={14} />
                         Failed
                       </span>
@@ -273,7 +277,7 @@ export function ResumeList({ initialResumes }: ResumeListProps) {
                         href={resume.download_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center justify-center h-9 w-9 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:text-white hover:border-[#ACF417] transition-colors"
+                        className="inline-flex items-center justify-center h-9 w-9 rounded-xl border border-border bg-card text-foreground hover:text-accent-text hover:border-accent-border transition-colors"
                         title="Download / View Resume"
                       >
                         <HugeiconsIcon icon={Download01Icon} size={16} />
@@ -286,7 +290,7 @@ export function ResumeList({ initialResumes }: ResumeListProps) {
                       size="icon-sm"
                       onClick={() => handleDelete(resume.id)}
                       disabled={deletingId === resume.id}
-                      className="text-zinc-400 hover:text-red-400 h-9 w-9"
+                      className="text-muted-foreground hover:text-error h-9 w-9"
                       title="Delete Resume"
                     >
                       {deletingId === resume.id ? (

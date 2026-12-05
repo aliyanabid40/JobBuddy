@@ -8,6 +8,11 @@
 
 import type { Platform } from "../../jobs/types.ts";
 import type { DetectedPlatform, PlatformAdapter } from "../../automation-types.ts";
+import {
+  resolveApplyUrl,
+  stripTrackingParams,
+  unwrapAggregatorRedirect,
+} from "../resolveApplyUrl.ts";
 
 /**
  * Supported platforms. Order is not significant: hostname suffix matching is
@@ -18,30 +23,28 @@ const ADAPTERS: PlatformAdapter[] = [
     platform: "greenhouse",
     hosts: ["greenhouse.io"],
     // Greenhouse's job URL already renders the application form inline.
-    applicationUrl: (jobUrl) => jobUrl,
+    applicationUrl: (jobUrl) =>
+      resolveApplyUrl({ platform: "greenhouse", jobUrl }),
   },
   {
     platform: "lever",
     hosts: ["lever.co"],
-    // Lever exposes a dedicated /apply route for the form.
-    applicationUrl: (jobUrl) => {
-      const clean = stripQuery(jobUrl);
-      return clean.endsWith("/apply") ? clean : `${clean}/apply`;
-    },
+    // Lever exposes a dedicated /apply route for specific job postings
+    // (2+ path segments: /{company}/{jobId}). Board roots are kept clean.
+    applicationUrl: (jobUrl) =>
+      resolveApplyUrl({ platform: "lever", jobUrl }),
   },
   {
     platform: "workable",
     hosts: ["workable.com"],
     // Workable embeds the form on the job page; /apply is the direct route.
-    applicationUrl: (jobUrl) => {
-      const clean = stripQuery(jobUrl);
-      return clean.endsWith("/apply") ? clean : `${clean}/apply`;
-    },
+    applicationUrl: (jobUrl) =>
+      resolveApplyUrl({ platform: "workable", jobUrl }),
   },
   {
     platform: "wellfound",
     hosts: ["wellfound.com", "angel.co"],
-    applicationUrl: (jobUrl) => jobUrl,
+    applicationUrl: (jobUrl) => stripTrackingParams(jobUrl),
   },
 ];
 
@@ -85,14 +88,17 @@ export function getAdapter(platform: Platform): PlatformAdapter | null {
 
 /**
  * Resolve the deepest application-form URL for a job link.
- * Unsupported hosts are returned unchanged.
+ * Unsupported hosts still unwrap aggregator redirects and strip tracking params.
  */
 export function resolveApplicationUrl(jobUrl: string): string {
-  const platform = detectPlatform(jobUrl);
-  if (platform === "unsupported") return jobUrl;
+  const unwrapped = unwrapAggregatorRedirect(jobUrl);
+  const platform = detectPlatform(unwrapped);
+  if (platform === "unsupported") {
+    return resolveApplyUrl({ jobUrl: unwrapped });
+  }
 
   const adapter = getAdapter(platform);
-  return adapter ? adapter.applicationUrl(jobUrl) : jobUrl;
+  return adapter ? adapter.applicationUrl(unwrapped) : stripTrackingParams(unwrapped);
 }
 
 export { ADAPTERS };

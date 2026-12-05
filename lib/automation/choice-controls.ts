@@ -10,9 +10,9 @@
  */
 
 import type { Page } from "@browserbasehq/stagehand";
-import { matchOption } from "../applications/mapProfileToFields";
-import type { DetectedField } from "../automation-types";
-import { AutomationTimeoutError, timeAutomationCall } from "./diagnostics";
+import { matchOption } from "../applications/mapProfileToFields.ts";
+import type { DetectedField } from "../automation-types.ts";
+import { AutomationTimeoutError, timeAutomationCall } from "./diagnostics.ts";
 
 export interface ChoiceOutcome {
   ok: boolean;

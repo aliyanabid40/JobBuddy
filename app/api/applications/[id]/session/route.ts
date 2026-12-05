@@ -4,6 +4,7 @@ import {
   getOwnedApplicationSession,
   isSessionRequestRateLimited,
 } from "@/lib/applications/browserbase-session";
+import { buildBrowserbaseSessionUrl } from "@/lib/applications/browserbase-url";
 
 const noStoreHeaders = { "Cache-Control": "private, no-store, max-age=0" };
 
@@ -37,25 +38,37 @@ export async function GET(
 
   try {
     const browserbase = await createBrowserbaseClient();
-    const session = await browserbase.sessions.retrieve(sessionId);
-    const running = session.status === "RUNNING" || session.status === "PENDING";
-    let liveUrl: string | null = null;
-
-    if (running) {
-      const live = await browserbase.sessions.debug(sessionId);
-      liveUrl = live.debuggerFullscreenUrl;
-    }
-
+    const replayUrl = buildBrowserbaseSessionUrl(sessionId);
     const replayExpired =
       Date.now() - new Date(owned.session.created_at).getTime() >
       30 * 24 * 60 * 60 * 1000;
+
+    let sessionStatus = "ENDED";
+    let running = false;
+    let liveUrl: string | null = null;
+
+    try {
+      const session = await browserbase.sessions.retrieve(sessionId);
+      sessionStatus = typeof session.status === "string" ? session.status : "UNKNOWN";
+      running = session.status === "RUNNING";
+
+      if (running) {
+        const live = await browserbase.sessions.debug(sessionId);
+        liveUrl = live.debuggerFullscreenUrl ?? null;
+      }
+    } catch {
+      // Stale or non-existent session ID: report ended cleanly so UI offers Session Replay.
+      running = false;
+      liveUrl = null;
+    }
 
     return NextResponse.json(
       {
         ok: true,
         sessionId,
+        status: sessionStatus,
         running,
-        replayUrl: `https://browserbase.com/sessions/${sessionId}`,
+        replayUrl,
         liveUrl,
         replayExpired,
       },

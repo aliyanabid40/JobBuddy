@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { getAvatarLetter, getLetterAvatarStyles } from "@/lib/logo/letter-avatar";
+import { getAvatarLetter } from "@/lib/logo/letter-avatar";
 
 /** Below this natural size an image is treated as a blurry favicon and rejected. */
 const MIN_LOGO_DIMENSION = 64;
@@ -33,7 +33,6 @@ export function CompanyLogo({
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
   const cleanCompany = (company || "Company").trim() || "Company";
-  const avatarStyle = getLetterAvatarStyles(cleanCompany);
   const avatarLetter = getAvatarLetter(cleanCompany);
 
   const candidate = logoUrl && logoUrl.startsWith("http") ? logoUrl : null;
@@ -51,22 +50,22 @@ export function CompanyLogo({
     }
   };
 
+  // Intentional: a real logo always sits on a white/light box (bg-white +
+  // border-border) so coloured brand marks stay legible in dark mode. The
+  // deterministic letter-avatar fallback uses theme-aware accent tokens instead.
   return (
     <div
       role="img"
       aria-label={`${cleanCompany} logo`}
-      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-lg border flex items-center justify-center overflow-hidden flex-shrink-0 relative transition-colors ${className}`}
-      style={{
-        backgroundColor: showImage ? "#ffffff" : avatarStyle.bg,
-        borderColor: showImage ? "#e4e4e7" : avatarStyle.border,
-      }}
+      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-lg border flex items-center justify-center overflow-hidden flex-shrink-0 relative transition-colors ${
+        showImage ? "bg-white border-border" : "bg-accent-soft border-accent-border"
+      } ${className}`}
     >
       {/* Letter avatar - shown until a valid logo has actually painted. */}
       {!showImage && (
         <span
           aria-hidden="true"
-          className="font-semibold text-base sm:text-lg select-none"
-          style={{ color: avatarStyle.color }}
+          className="font-semibold text-base sm:text-lg select-none text-accent-text"
         >
           {avatarLetter}
         </span>

@@ -11,21 +11,25 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { inngest } from "@/lib/inngest/client";
-import { detectPlatform } from "@/lib/automation/adapters";
+import { resolveApplyUrl } from "@/lib/automation/resolveApplyUrl";
+import type { Platform } from "@/lib/jobs/types";
 import {
   refundApplicationCredit,
   reserveApplicationCredit,
 } from "@/lib/applications/credits";
 import { DAILY_APPLY_LIMITS, getPlanId } from "@/lib/applications/plans";
 import {
-  ApplyRequestedEvent,
-  ApplyRequestedEventSchema,
-  type ApplyRequestedEventData,
+  ApplicationDetectEvent,
+  ApplicationDetectEventSchema,
+  type ApplicationDetectEventData,
 } from "@/lib/inngest/events";
+import { MATCH_THRESHOLD } from "@/config/match";
+import { checkUserProfileCompleteness } from "@/lib/profile/completeness";
 
 const CreateApplicationSchema = z.object({
   jobId: z.string().uuid("jobId must be a valid UUID"),
   idempotencyKey: z.string().uuid("idempotencyKey must be a valid UUID"),
+  confirmLowMatch: z.boolean().optional(),
 }).strict();
 
 type ApplicationErrorCode =
@@ -34,6 +38,8 @@ type ApplicationErrorCode =
   | "ALREADY_APPLIED"
   | "JOB_NOT_FOUND"
   | "UNSUPPORTED_PLATFORM"
+  | "LOW_MATCH_CONFIRM_REQUIRED"
+  | "PROFILE_INCOMPLETE"
   | "INVALID_REQUEST"
   | "UNAUTHENTICATED"
   | "INTERNAL_ERROR";
@@ -123,7 +129,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { jobId, idempotencyKey } = parsed.data;
+    const { jobId, idempotencyKey, confirmLowMatch } = parsed.data;
 
     const { data: idempotentApplication, error: idempotencyError } = await admin
       .from("job_applications")
@@ -174,7 +180,7 @@ export async function POST(request: Request) {
     // Fetch the job
     const { data: job, error: jobError } = await supabase
       .from("jobs_cache")
-      .select("id, platform, job_url, url, title, company")
+      .select("id, platform, job_url, url, source_url, title, company, match_score")
       .eq("id", jobId)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -188,6 +194,27 @@ export async function POST(request: Request) {
       );
     }
 
+    // Server-side Auto-Apply Match Guard (Feature 1 - Part 1B)
+    const { data: aiMatch } = await supabase
+      .from("job_match_scores")
+      .select("score")
+      .eq("user_id", user.id)
+      .eq("job_id", jobId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const effectiveMatchScore = aiMatch?.score ?? job.match_score ?? 0;
+    if (effectiveMatchScore < MATCH_THRESHOLD && confirmLowMatch !== true) {
+      return applicationErrorResponse(
+        "LOW_MATCH_CONFIRM_REQUIRED",
+        `Low match (${effectiveMatchScore}%). Confirmation required before automatic apply.`,
+        409,
+        undefined,
+        { score: effectiveMatchScore, threshold: MATCH_THRESHOLD }
+      );
+    }
+
     const jobUrl = job.job_url || job.url;
     if (!jobUrl) {
       return applicationErrorResponse(
@@ -197,11 +224,32 @@ export async function POST(request: Request) {
       );
     }
 
-    if (detectPlatform(jobUrl) === "unsupported") {
+    const platform = job.platform as Platform;
+    if (!["greenhouse", "lever", "workable", "wellfound"].includes(platform)) {
       return applicationErrorResponse(
         "UNSUPPORTED_PLATFORM",
         "This job platform is not supported for automatic applications yet.",
         400
+      );
+    }
+    const canonicalApplyUrl = resolveApplyUrl({
+      platform,
+      jobUrl,
+      sourceUrl: job.source_url,
+    });
+
+    // Profile Completeness Gating: block AI apply if required fields are missing
+    const completeness = await checkUserProfileCompleteness(user.id);
+    if (!completeness.isComplete) {
+      return applicationErrorResponse(
+        "PROFILE_INCOMPLETE",
+        "Please complete all required profile fields before starting an automatic application.",
+        403,
+        undefined,
+        {
+          redirectUrl: "/dashboard/profile",
+          missingFields: completeness.missingFields,
+        }
       );
     }
 
@@ -258,8 +306,9 @@ export async function POST(request: Request) {
       .insert({
         user_id: user.id,
         job_id: job.id,
-        platform: job.platform,
+        platform,
         job_url: jobUrl,
+        canonical_apply_url: canonicalApplyUrl,
         job_title: job.title,
         company: job.company,
         status: "queued",
@@ -320,7 +369,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const eventData: ApplyRequestedEventData = ApplyRequestedEventSchema.parse({
+    const eventData: ApplicationDetectEventData = ApplicationDetectEventSchema.parse({
       applicationId: application.id,
       userId: user.id,
     });
@@ -335,10 +384,10 @@ export async function POST(request: Request) {
     if (queueEventError) throw queueEventError;
 
     try {
-      const event = ApplyRequestedEvent.create(eventData);
+      const event = ApplicationDetectEvent.create(eventData);
       await event.validate();
       await inngest.send({
-        id: `apply-${application.id}`,
+        id: `detect-${application.id}`,
         name: event.name,
         data: event.data,
       });

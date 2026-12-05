@@ -91,7 +91,7 @@ export type FieldMappingStatus =
   | "needs_answer";
 
 /** Source of the mapped value. */
-export type MappingSource = "profile" | "user" | "saved_answer" | "answer" | "none" | "unmapped";
+export type MappingSource = "profile" | "user" | "saved_answer" | "answer" | "llm" | "none" | "unmapped";
 
 /** How a detected field resolved against the user's profile / saved answers. */
 export interface FieldMapping {
@@ -165,6 +165,7 @@ export interface JobApplication {
   job_id: string;
   platform: DetectedPlatform;
   job_url: string;
+  canonical_apply_url?: string | null;
   job_title: string | null;
   company: string | null;
   status: ApplicationStatus;

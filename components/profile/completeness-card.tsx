@@ -16,11 +16,11 @@ interface CompletenessCardProps {
   showHint?: boolean;
 }
 
-/** High-score ring/bar fill. Matches Dashboard progress bars (`--accent-lime`). */
+/** High-score ring/bar fill. Matches Dashboard progress bars (`--accent`). */
 function ringStroke(score: number): string {
-  if (score >= 75) return "var(--accent-lime)";
-  if (score >= 40) return "#f59e0b";
-  return "#ef4444";
+  if (score >= 75) return "var(--accent)";
+  if (score >= 40) return "var(--warning)";
+  return "var(--error)";
 }
 
 export function CompletenessRing({
@@ -55,7 +55,7 @@ export function CompletenessRing({
           cy={cx}
           r={radius}
           fill="none"
-          stroke="#f4f4f5"
+          stroke="var(--progress-track)"
           strokeWidth={strokeWidth}
         />
         <circle
@@ -75,14 +75,14 @@ export function CompletenessRing({
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         <span
-          className={`font-extrabold tracking-tight tabular-nums text-zinc-900 ${
+          className={`font-extrabold tracking-tight tabular-nums text-foreground ${
             isLg ? "text-2xl" : "text-base"
           }`}
         >
           {score}%
         </span>
         {isLg ? (
-          <span className="text-[11px] text-zinc-400 font-medium">Complete</span>
+          <span className="text-[11px] text-muted-foreground font-medium">Complete</span>
         ) : null}
       </div>
     </div>
@@ -92,12 +92,12 @@ export function CompletenessRing({
 export function CompletenessBar({ value }: { value: number }) {
   const pct = Math.min(100, Math.max(0, value));
   return (
-    <div className="h-1 w-full rounded-full overflow-hidden bg-zinc-100">
+    <div className="h-1 w-full rounded-full overflow-hidden bg-progress-track">
       <div
         className="h-full rounded-full transition-all duration-700 ease-out"
         style={{
           width: `${pct}%`,
-          backgroundColor: "var(--accent-lime)",
+          backgroundColor: "var(--accent)",
         }}
       />
     </div>
@@ -158,16 +158,16 @@ export function ProfileCompletenessCard({
   };
 
   return (
-    <div className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm sticky top-6 space-y-6">
+    <div className="rounded-3xl border border-border bg-card p-6 shadow-sm sticky top-6 space-y-6">
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1">
-          <h3 className="text-base font-bold text-zinc-900">
+          <h3 className="text-base font-bold text-foreground">
             Profile completeness
           </h3>
           {showHint ? (
-            <p className="text-xs text-zinc-500 leading-relaxed">{getHint()}</p>
+            <p className="text-xs text-muted-foreground leading-relaxed">{getHint()}</p>
           ) : (
-            <p className="text-xs text-zinc-500 leading-relaxed">
+            <p className="text-xs text-muted-foreground leading-relaxed">
               Almost there — fill in a few more details to stand out.
             </p>
           )}
@@ -188,7 +188,7 @@ export function ProfileCompletenessCard({
 
           const rowClass = `w-full text-left p-1.5 rounded-xl transition-all ${
             clickable ? "cursor-pointer" : ""
-          } ${isActive ? "bg-[var(--accent-soft)]" : clickable ? "hover:bg-zinc-50" : ""}`;
+          } ${isActive ? "bg-[var(--accent-soft)]" : clickable ? "hover:bg-muted" : ""}`;
 
           const body = (
             <>
@@ -197,13 +197,13 @@ export function ProfileCompletenessCard({
                   className={`font-medium ${
                     isActive
                       ? "font-bold"
-                      : "text-zinc-700"
+                      : "text-foreground"
                   }`}
                   style={isActive ? { color: "var(--accent-text)" } : undefined}
                 >
                   {sec.label}
                 </span>
-                <span className="text-xs font-semibold text-zinc-600">
+                <span className="text-xs font-semibold text-muted-foreground">
                   {sec.value}%
                 </span>
               </div>

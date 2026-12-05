@@ -27,6 +27,7 @@ import {
   XCircle,
   AlertCircle,
   RotateCcw,
+  FileText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,6 +44,15 @@ import { toast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { CompanyLogo } from "./company-logo";
 import { MissingInfoDialog } from "@/components/applications/missing-info-dialog";
+import { CoverLetterDialog } from "./cover-letter-dialog";
+import {
+  computeElapsedSeconds,
+  extractElapsedSeconds,
+  formatAttemptLabel,
+  formatElapsedTime,
+  formatFailureReasonDisplay,
+  isTakingLongerThanUsual,
+} from "@/lib/applications/progressDisplay";
 import type { FieldMapping } from "@/lib/automation-types";
 import { BrowserbaseSessionActions } from "@/components/applications/browserbase-session-actions";
 import { SmartText } from "@/components/ui/smart-text";
@@ -61,6 +71,12 @@ export interface ApplyDialogProps {
   /** When true, auto-retry for this job is paused after a recent CAPTCHA failure. */
   captchaCooldown?: boolean;
   triggerButton?: React.ReactElement;
+  /** Optional controlled open state */
+  controlledOpen?: boolean;
+  /** Optional controlled open state setter */
+  onControlledOpenChange?: (open: boolean) => void;
+  /** Explicit user confirmation when match score is below MATCH_THRESHOLD */
+  confirmLowMatch?: boolean;
 }
 
 type DialogPhase =
@@ -79,6 +95,7 @@ type ApplyErrorCode =
   | "ALREADY_APPLIED"
   | "JOB_NOT_FOUND"
   | "UNSUPPORTED_PLATFORM"
+  | "PROFILE_INCOMPLETE"
   | "INVALID_REQUEST"
   | "UNAUTHENTICATED"
   | "INTERNAL_ERROR";
@@ -89,6 +106,7 @@ const APPLY_ERROR_CODES = [
   "ALREADY_APPLIED",
   "JOB_NOT_FOUND",
   "UNSUPPORTED_PLATFORM",
+  "PROFILE_INCOMPLETE",
   "INVALID_REQUEST",
   "UNAUTHENTICATED",
   "INTERNAL_ERROR",
@@ -120,9 +138,12 @@ interface ApplicationRow {
   browserbase_session_id?: string | null;
   browserbase_session_url?: string | null;
   error_code?: string | null;
+  failure_reason?: string | null;
   failed_step?: string | null;
   attempt_count?: number;
   error_log?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 const STEPPER_STAGES = [
@@ -204,14 +225,38 @@ function isLoginWallPlatform(url: string): boolean {
 function StepperView({
   currentStep,
   statusMessage,
+  attemptCount,
+  elapsedSeconds,
 }: {
   currentStep: number;
   statusMessage: string | null;
+  attemptCount?: number | null;
+  elapsedSeconds: number;
 }) {
   const isFailed = currentStep === -1;
+  const attemptLabel = formatAttemptLabel(attemptCount, 3);
+  const slowRun = isTakingLongerThanUsual(elapsedSeconds);
 
   return (
     <div className="box-border w-full min-w-0 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2">
+          {attemptLabel && (
+            <span className="rounded-md border border-border bg-card px-2 py-0.5 font-mono font-semibold text-foreground">
+              {attemptLabel}
+            </span>
+          )}
+          <span className="font-mono" data-testid="apply-elapsed-time">
+            Elapsed: {formatElapsedTime(elapsedSeconds)}
+          </span>
+        </div>
+        {slowRun && (
+          <span className="rounded-md border border-warning-border bg-warning-soft px-2 py-0.5 font-medium text-warning">
+            Taking longer than usual
+          </span>
+        )}
+      </div>
+
       <ol className="w-full min-w-0 space-y-2.5" aria-label="Live application stepper">
         {STEPPER_STAGES.map((label, idx) => {
           const isDone = !isFailed && currentStep > idx;
@@ -274,8 +319,22 @@ export function ApplyDialog({
   existingApplicationId,
   captchaCooldown: initialCaptchaCooldown = false,
   triggerButton,
+  controlledOpen,
+  onControlledOpenChange,
+  confirmLowMatch = false,
 }: ApplyDialogProps) {
-  const [open, setOpen] = React.useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen;
+  const setOpen = React.useCallback(
+    (nextOpen: boolean) => {
+      if (onControlledOpenChange) {
+        onControlledOpenChange(nextOpen);
+      } else {
+        setUncontrolledOpen(nextOpen);
+      }
+    },
+    [onControlledOpenChange]
+  );
   const [phase, setPhase] = React.useState<DialogPhase>("idle");
   const [captchaCooldown, setCaptchaCooldown] = React.useState(initialCaptchaCooldown);
   const [requestFailure, setRequestFailure] =
@@ -288,6 +347,28 @@ export function ApplyDialog({
   const [latestEventMessage, setLatestEventMessage] = React.useState<string | null>(null);
   const [realtimeUnavailable, setRealtimeUnavailable] = React.useState(false);
   const [showMissingInfoDialog, setShowMissingInfoDialog] = React.useState(false);
+  const [showAutoCoverLetter, setShowAutoCoverLetter] = React.useState(false);
+  const [autoCoverLetterText, setAutoCoverLetterText] = React.useState<string | null>(null);
+  const [captchaResumeError, setCaptchaResumeError] = React.useState<string | null>(null);
+  const [captchaResumeLoading, setCaptchaResumeLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open || !jobId || (phase !== "submitted" && phase !== "dry_run")) return;
+    let active = true;
+    fetch(`/api/cover-letter?jobId=${encodeURIComponent(jobId)}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (active && d?.ok && d.coverLetter?.content) {
+          setAutoCoverLetterText(d.coverLetter.content);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [open, jobId, phase]);
+  const [elapsedSeconds, setElapsedSeconds] = React.useState(0);
+  const localRunStartRef = React.useRef<number | null>(null);
 
   const submittingRef = React.useRef(false);
   const idempotencyKeyRef = React.useRef<string | null>(null);
@@ -349,6 +430,15 @@ export function ApplyDialog({
             job_url: body.job_url || null,
             missing_fields: body.missing_fields || [],
             error: body.error || null,
+            error_code: body.error_code ?? null,
+            failure_reason: body.failure_reason ?? null,
+            failed_step: body.failed_step ?? null,
+            attempt_count: body.attempt_count ?? undefined,
+            error_log: body.error_log ?? null,
+            browserbase_session_id: body.browserbase_session_id ?? null,
+            browserbase_session_url: body.browserbase_session_url ?? null,
+            created_at: body.created_at ?? null,
+            updated_at: body.updated_at ?? null,
           });
           setLatestEventMessage(null);
           setPhase(phaseFromStatus(body.status || "queued"));
@@ -435,6 +525,25 @@ export function ApplyDialog({
     };
   }, [applicationId, appData?.status, open, realtimeUnavailable]);
 
+  React.useEffect(() => {
+    if (!open || phase !== "tracking") {
+      return;
+    }
+    if (!appData?.created_at && !localRunStartRef.current) {
+      localRunStartRef.current = Date.now();
+    }
+    const updateElapsed = () => {
+      if (appData?.created_at) {
+        setElapsedSeconds(computeElapsedSeconds(appData.created_at));
+      } else if (localRunStartRef.current) {
+        setElapsedSeconds(Math.max(0, Math.floor((Date.now() - localRunStartRef.current) / 1000)));
+      }
+    };
+    updateElapsed();
+    const timer = window.setInterval(updateElapsed, 1000);
+    return () => window.clearInterval(timer);
+  }, [open, phase, appData?.created_at]);
+
   // ── AskUser interrupt: auto-open the missing-answers dialog ───────────────
   // When the run pauses (status flips to `missing_info`) we surface the dialog
   // and raise an alert immediately, instead of waiting for the user to hunt
@@ -506,6 +615,7 @@ export function ApplyDialog({
         body: JSON.stringify({
           jobId,
           idempotencyKey: idempotencyKeyRef.current,
+          ...(confirmLowMatch ? { confirmLowMatch: true } : {}),
         }),
       });
 
@@ -545,6 +655,11 @@ export function ApplyDialog({
             message: "Automatic applications are not available for this platform.",
             actionLabel: canApplyManually ? "Apply manually" : null,
             actionHref: canApplyManually ? url : null,
+          },
+          PROFILE_INCOMPLETE: {
+            message: "Complete all required profile fields before starting an AI application.",
+            actionLabel: "Complete Profile",
+            actionHref: "/dashboard/profile",
           },
           INVALID_REQUEST: {
             message: "This job request is incomplete. Refresh the listing and try again.",
@@ -735,7 +850,12 @@ export function ApplyDialog({
 
         <DialogScrollBody>
         <div className="box-border w-full min-w-0 rounded-2xl border border-border bg-card-elevated p-4" aria-live="polite">
-          <StepperView currentStep={currentStep} statusMessage={statusMessage} />
+          <StepperView
+            currentStep={currentStep}
+            statusMessage={statusMessage}
+            attemptCount={appData?.attempt_count}
+            elapsedSeconds={elapsedSeconds}
+          />
         </div>
 
         <p className="text-[11px] text-muted-foreground leading-relaxed">
@@ -783,6 +903,9 @@ export function ApplyDialog({
   }
 
   function renderMissingInfo() {
+    const isCaptchaPause =
+      appData?.failure_reason === "captcha" && missingFieldsList.length === 0;
+
     return (
       <>
         {renderDialogHeader()}
@@ -794,13 +917,37 @@ export function ApplyDialog({
         >
           <div className="flex items-center gap-2 text-xs font-bold text-warning">
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>Missing info — needs your answer</span>
+            <span>
+              {isCaptchaPause
+                ? "CAPTCHA or Sign-in Verification Required"
+                : "Missing info — needs your answer"}
+            </span>
           </div>
           <p className="break-words [overflow-wrap:anywhere] text-xs text-warning leading-relaxed">
-            {statusMessage ||
-              `${missingFieldsList.length || "Some"} question(s) need your explicit input to complete this application.`}
+            {isCaptchaPause
+              ? "Open the interactive browser to complete the CAPTCHA or sign in. Return here and resume so AI can continue on the same page."
+              : statusMessage ||
+                `${missingFieldsList.length || "Some"} question(s) need your explicit input to complete this application.`}
           </p>
+          {isCaptchaPause && captchaResumeError ? (
+            <p role="alert" className="break-words text-xs text-destructive">
+              {captchaResumeError}
+            </p>
+          ) : null}
         </div>
+
+        {isCaptchaPause && applicationId && (
+          <div className="box-border flex w-full min-w-0 flex-wrap items-center gap-3">
+            <BrowserbaseSessionActions
+              applicationId={applicationId}
+              sessionId={appData?.browserbase_session_id}
+              sessionUrl={appData?.browserbase_session_url}
+              active={true}
+              compact
+              humanControl
+            />
+          </div>
+        )}
         </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
@@ -811,13 +958,49 @@ export function ApplyDialog({
               </Button>
             }
           />
-          <Button
-            size="sm"
-            onClick={() => setShowMissingInfoDialog(true)}
-            className="w-full min-w-0 rounded-xl bg-accent px-4 text-xs font-semibold text-accent-foreground hover:bg-accent-hover sm:w-auto"
-          >
-            Fill Missing Data
-          </Button>
+          {isCaptchaPause && applicationId ? (
+            <Button
+              size="sm"
+              disabled={captchaResumeLoading}
+              onClick={async () => {
+                setCaptchaResumeLoading(true);
+                setCaptchaResumeError(null);
+                try {
+                  const res = await fetch(
+                    `/api/applications/${applicationId}/captcha-resume`,
+                    { method: "POST" }
+                  );
+                  const body = (await res.json().catch(() => null)) as
+                    | { error?: string }
+                    | null;
+                  if (!res.ok) {
+                    setCaptchaResumeError(
+                      body?.error || "The CAPTCHA session could not be resumed. Please restart the application."
+                    );
+                    return;
+                  }
+                  setPhase("tracking");
+                } catch {
+                  setCaptchaResumeError(
+                    "Could not contact the application service. Please try again."
+                  );
+                } finally {
+                  setCaptchaResumeLoading(false);
+                }
+              }}
+              className="w-full min-w-0 rounded-xl bg-accent px-4 text-xs font-semibold text-accent-foreground hover:bg-accent-hover sm:w-auto"
+            >
+              {captchaResumeLoading ? "Reconnecting..." : "I've Solved It — Resume AI"}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              onClick={() => setShowMissingInfoDialog(true)}
+              className="w-full min-w-0 rounded-xl bg-accent px-4 text-xs font-semibold text-accent-foreground hover:bg-accent-hover sm:w-auto"
+            >
+              Fill Missing Data
+            </Button>
+          )}
         </DialogFooter>
 
         {/* Nested Missing Information Dialog */}
@@ -861,6 +1044,34 @@ export function ApplyDialog({
             <Link href="/dashboard/jobs" onClick={() => handleOpenChange(false)} className="text-xs font-semibold text-muted-foreground hover:underline">Back to Jobs</Link>
           </div>
         )}
+
+        {autoCoverLetterText && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
+            <div className="flex items-center gap-1.5 text-muted-foreground">
+              <FileText className="w-3.5 h-3.5 text-accent-text" />
+              <span>Cover letter: <strong className="text-foreground">auto-generated</strong></span>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowAutoCoverLetter(true)}
+              className="h-7 px-2.5 text-xs font-semibold text-accent-text hover:text-accent-text"
+            >
+              View
+            </Button>
+          </div>
+        )}
+
+        <CoverLetterDialog
+          open={showAutoCoverLetter}
+          onOpenChange={setShowAutoCoverLetter}
+          jobId={jobId}
+          jobTitle={roleLabel}
+          company={companyLabel}
+          initialContent={autoCoverLetterText}
+          readOnly
+        />
         </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
@@ -907,19 +1118,43 @@ export function ApplyDialog({
   }
 
   function renderFailed() {
+    const reasonInfo = formatFailureReasonDisplay(appData?.failure_reason, appData?.error_log);
+    const shortReason = reasonInfo ? `${reasonInfo.code} (${reasonInfo.label})` : "unknown";
+    const failedElapsedSeconds = extractElapsedSeconds(appData?.error_log);
+    const attemptLabel = formatAttemptLabel(appData?.attempt_count, 3);
+
     return (
       <>
         {renderDialogHeader()}
 
         <DialogScrollBody>
         <div className="box-border w-full min-w-0 space-y-1.5 rounded-2xl border border-error-border bg-card p-4">
-          <div className="flex items-center gap-2 text-xs font-bold text-destructive">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>Automation Stopped</span>
+          <div className="flex items-center justify-between gap-2 text-xs font-bold text-destructive">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>Automation Stopped</span>
+            </div>
+            <span
+              data-testid="failure-reason-badge"
+              className="rounded-md border border-error-border bg-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-destructive"
+            >
+              {shortReason}
+            </span>
           </div>
           <p className="box-border w-full min-w-0 break-words [overflow-wrap:anywhere] text-xs text-muted-foreground leading-relaxed">
-            {statusMessage || appData?.error || "The application encountered a blocker or timeout."}
+            {appData?.error || statusMessage || appData?.error_log || "The application encountered a blocker or timeout."}
           </p>
+          <div
+            data-testid="failure-run-details"
+            className="flex flex-wrap gap-x-3 gap-y-1 pt-1 text-[10px] text-muted-foreground"
+          >
+            {appData?.failed_step && <span>Step: {appData.failed_step}</span>}
+            {attemptLabel && <span>{attemptLabel}</span>}
+            {failedElapsedSeconds !== null && (
+              <span>Elapsed: {formatElapsedTime(failedElapsedSeconds)}</span>
+            )}
+            {reasonInfo && <span>Failure reason: {reasonInfo.code}</span>}
+          </div>
           <p className="text-[11px] text-muted-foreground/80 pt-1">
             Your application credit was refunded.
           </p>
@@ -932,6 +1167,34 @@ export function ApplyDialog({
             <Link href="/dashboard/jobs" onClick={() => handleOpenChange(false)} className="text-xs font-semibold text-muted-foreground hover:underline">Back to Jobs</Link>
           </div>
         )}
+
+        {autoCoverLetterText && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
+            <div className="flex items-center gap-1.5 text-muted-foreground">
+              <FileText className="w-3.5 h-3.5 text-accent-text" />
+              <span>Cover letter: <strong className="text-foreground">auto-generated</strong></span>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowAutoCoverLetter(true)}
+              className="h-7 px-2.5 text-xs font-semibold text-accent-text hover:text-accent-text"
+            >
+              View
+            </Button>
+          </div>
+        )}
+
+        <CoverLetterDialog
+          open={showAutoCoverLetter}
+          onOpenChange={setShowAutoCoverLetter}
+          jobId={jobId}
+          jobTitle={roleLabel}
+          company={companyLabel}
+          initialContent={autoCoverLetterText}
+          readOnly
+        />
         </DialogScrollBody>
 
         <DialogFooter className="flex w-full min-w-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 pt-2 sm:flex-row sm:items-center">
@@ -1031,15 +1294,17 @@ export function ApplyDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger render={triggerButton ?? (
-          <button
-            type="button"
-            className="flex-1 sm:flex-none w-full h-9 sm:h-10 px-4 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 bg-accent text-accent-foreground hover:bg-accent-hover border border-accent-border shadow-xs"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-accent-foreground" />
-            <span>Apply Now</span>
-          </button>
-        )} />
+      {(controlledOpen === undefined || triggerButton !== undefined) && (
+        <DialogTrigger render={triggerButton ?? (
+            <button
+              type="button"
+              className="flex-1 sm:flex-none w-full h-9 sm:h-10 px-4 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 bg-accent text-accent-foreground hover:bg-accent-hover border border-accent-border shadow-xs"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-accent-foreground" />
+              <span>Apply Now</span>
+            </button>
+          )} />
+      )}
 
       <DialogContent
         showCloseButton={false}

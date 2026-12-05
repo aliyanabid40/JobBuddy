@@ -86,7 +86,47 @@ async function creditsFor(userId: string) {
   return data ?? null;
 }
 
+/**
+ * Resume a run paused on a CAPTCHA by sending application/captcha.resolved,
+ * mirroring app/api/applications/[id]/captcha-resume/route.ts with the
+ * service-role client (no browser auth needed).
+ *   node --env-file=.env.local scripts/dev-apply-run.ts --resume <applicationId>
+ */
+async function resumeCaptcha() {
+  const applicationId = arg("resume");
+  if (!applicationId) throw new Error("--resume requires an applicationId");
+  const { data: app, error } = await admin
+    .from("job_applications")
+    .select("id, user_id, status, failure_reason")
+    .eq("id", applicationId)
+    .maybeSingle();
+  if (error || !app) throw new Error(`application not found: ${error?.message}`);
+  console.log("resume target:", {
+    id: app.id,
+    status: app.status,
+    failure_reason: app.failure_reason,
+  });
+  await admin
+    .from("job_applications")
+    .update({
+      failure_reason: null,
+      status_message: "Resuming automation after CAPTCHA check...",
+    })
+    .eq("id", applicationId);
+  const res = await inngest.send({
+    id: `captcha-resume-${applicationId}-${Date.now()}`,
+    name: "application/captcha.resolved",
+    data: { applicationId, userId: app.user_id },
+  });
+  console.log("captcha resume sent:", JSON.stringify(res));
+  console.log("APPLICATION_ID=" + applicationId);
+}
+
 async function main() {
+  if (arg("resume") !== undefined) {
+    await resumeCaptcha();
+    return;
+  }
   const job = await pickJob();
   const userId = job.user_id as string;
   const jobUrl = (job.job_url || job.url) as string;

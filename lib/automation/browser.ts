@@ -24,49 +24,116 @@ import type {
 } from "@browserbasehq/stagehand";
 import { z } from "zod";
 
-import { detectPlatform, resolveApplicationUrl } from "./adapters/index";
-import { isExpectedPlatformHost } from "./applicationFieldSignals";
-import { inferSemanticCategory } from "./field-semantics";
-export { isDryRun } from "./field-semantics";
-import { timeAutomationCall } from "./diagnostics";
+import { detectPlatform, resolveApplicationUrl } from "./adapters/index.ts";
+import { isExpectedPlatformHost } from "./applicationFieldSignals.ts";
+import { inferSemanticCategory } from "./field-semantics.ts";
+export { isDryRun } from "./field-semantics.ts";
+import { measureSubAction, setTimingSessionId, timeAutomationCall } from "./diagnostics.ts";
 import {
   detectBlocker,
   getFriendlyErrorMessage,
   isManualAnswerRequired,
   type BlockerType,
-} from "./guardrails";
+} from "./guardrails.ts";
 import type {
   DetectedField,
   DetectedPlatform,
   FieldMapping,
   FieldType,
   SemanticCategory,
-} from "../automation-types";
+} from "../automation-types.ts";
 import {
+  confirmExistingSubmission,
   fillAndSubmitForm,
   type FormFillResult,
-} from "./form-filler";
-import { AutomationError, getAutomationTechnicalMessage } from "./failure";
-import type { FormField } from "./findApplicationForm";
+} from "./form-filler.ts";
+import { AutomationError, JobMismatchError, getAutomationTechnicalMessage } from "./failure.ts";
+import {
+  capturePageScreenshotBase64,
+  checkJobDetailMismatch,
+  extractListingCandidates,
+  matchListingCandidate,
+  type JobRecordHint,
+  type ListingCandidate,
+} from "./jobListingResolver.ts";
+import type { FormField } from "./findApplicationForm.ts";
 import {
   buildSessionLaunchOptions,
   classifySessionFailure,
   type SessionFailure,
-} from "./session";
+} from "./session.ts";
+import {
+  connectWithRetry,
+  resolveOrCreateLiveSession,
+  validateConnectUrl,
+  type BrowserbaseSessionStatusInfo,
+} from "./browserbaseConnection.ts";
 import {
   dismissCookieBanner,
+  removeDarkOverlays,
+  pageInteractive,
   type CookieBannerOutcome,
-} from "./dismissCookieBanner";
+} from "./dismissCookieBanner.ts";
 import {
   findApplicationForm,
   type FoundApplicationForm,
-} from "./findApplicationForm";
+} from "./findApplicationForm.ts";
+import {
+  DETECTION_TIMEOUT_MS,
+  FILL_TIMEOUT_MS,
+} from "./timeouts.ts";
+import {
+  createCaptchaSolverMonitor,
+  waitForBuiltInCaptchaSolver,
+  type CaptchaSolverMonitor,
+} from "./captchaSolver.ts";
 import {
   AutomationFormNotFoundError,
   type ApplicationFormReporter,
-} from "./ensureApplicationForm";
+} from "./ensureApplicationForm.ts";
+import {
+  classifyPage,
+  WrongPageListingError,
+  type PageClass,
+  type PageClassificationEvidence,
+  type PageClassificationResult,
+} from "./pageClassifier.ts";
+import { sanitizeFieldLabel, isResumeField } from "@/lib/ai/field-mapper";
+import {
+  scrollAndScanPage,
+  observePageState,
+  groundedClick,
+  groundedType,
+  locateGroundedElement,
+  enforceToolCallDecision,
+  type ObservablePage,
+} from "./browserLayer.ts";
 
-export type { CookieBannerOutcome };
+export {
+  scrollAndScanPage,
+  observePageState,
+  groundedClick,
+  groundedType,
+  locateGroundedElement,
+  enforceToolCallDecision,
+};
+
+export type {
+  CookieBannerOutcome,
+  PageClass,
+  PageClassificationEvidence,
+  PageClassificationResult,
+  JobRecordHint,
+  ListingCandidate,
+};
+export { removeDarkOverlays, pageInteractive };
+export {
+  classifyPage,
+  WrongPageListingError,
+  JobMismatchError,
+  matchListingCandidate,
+  checkJobDetailMismatch,
+};
 export type { ApplicationFormReporter };
 export { AutomationFormNotFoundError };
 
@@ -94,13 +161,15 @@ export class AutomationConfigurationError extends Error {
 export class BlockerDetectedError extends Error {
   public blocker: BlockerType;
   public friendlyMessage: string;
+  public afterSubmit: boolean;
 
-  constructor(blocker: BlockerType) {
+  constructor(blocker: BlockerType, afterSubmit = false) {
     const msg = getFriendlyErrorMessage(blocker);
     super(msg);
     this.name = "BlockerDetectedError";
     this.blocker = blocker;
     this.friendlyMessage = msg;
+    this.afterSubmit = afterSubmit;
   }
 }
 
@@ -116,11 +185,22 @@ export interface FieldDetectionResult {
   fields: DetectedField[];
   scanDurationMs: number;
   applicationUrl: string;
+  resolvedJobTitle?: string | null;
 }
 
 export interface FieldDetectionOptions {
   originalUrl?: string;
   platform?: DetectedPlatform;
+  sessionId?: string | null;
+  keepSessionOpen?: boolean;
+  timeoutMs?: number;
+  onSubStep?: (subStep: string) => Promise<void> | void;
+  /** Hotfix 5C: job metadata used to resolve job_list pages and detect job_mismatch. */
+  jobMeta?: JobRecordHint;
+  /** Keep the Browserbase session RUNNING for a CAPTCHA or login wall so the user can resolve it in Watch Live. */
+  keepSessionOpenOnCaptcha?: boolean;
+  /** Continue on the currently open page after a human solves a CAPTCHA. */
+  continueOnCurrentPage?: boolean;
 }
 
 export interface SubmitApplicationResult {
@@ -296,6 +376,79 @@ async function createStagehand(browser: StagehandBrowser): Promise<Stagehand> {
   });
 }
 
+/**
+ * Close only the Stagehand wrapper/extension session without closing the underlying
+ * Browserbase browser or releasing the cloud session. Required when `keepSessionOpen`
+ * is true so a subsequent `Stagehand.create({ browser })` call does not throw
+ * "A Stagehand instance is already initialized".
+ */
+async function closeStagehandOnly(stagehand: Stagehand | null): Promise<void> {
+  if (!stagehand) return;
+  try {
+    await timeAutomationCall("session.stagehand.close", () => stagehand.close(), 3_000);
+  } catch (error: unknown) {
+    console.warn(
+      "[automation] Failed to close Stagehand instance while keeping session open:",
+      getAutomationTechnicalMessage(error)
+    );
+  }
+}
+
+const captchaSolverMonitors = new WeakMap<Page, CaptchaSolverMonitor>();
+const captchaSolverSubscriptions = new WeakMap<Page, CDPSubscription>();
+
+async function monitorBrowserbaseCaptchaSolver(
+  page: Page
+): Promise<CaptchaSolverMonitor> {
+  const existing = captchaSolverMonitors.get(page);
+  if (existing) return existing;
+
+  const monitor = createCaptchaSolverMonitor();
+  const subscription = await page.on("console", (event: PageCDPEvent) => {
+    monitor.observeConsoleEvent(event);
+  });
+  captchaSolverMonitors.set(page, monitor);
+  captchaSolverSubscriptions.set(page, subscription);
+  return monitor;
+}
+
+async function releaseCaptchaSolverMonitor(page: Page | null): Promise<void> {
+  if (!page) return;
+  const subscription = captchaSolverSubscriptions.get(page);
+  captchaSolverSubscriptions.delete(page);
+  captchaSolverMonitors.delete(page);
+  await subscription?.unsubscribe().catch(() => undefined);
+}
+
+async function disconnectForHumanGate(
+  stagehand: Stagehand | null,
+  browser: StagehandBrowser
+): Promise<void> {
+  const rpcClient = browser.context.rpcClient as unknown as {
+    cdp?: { close?: () => void };
+  };
+  await closeStagehandOnly(stagehand);
+  try {
+    // StagehandBrowser.close() releases Browserbase sessions even with
+    // keepAlive=true. Close only the CDP websocket to preserve remote control.
+    await timeAutomationCall(
+      "session.browser.disconnect_for_human",
+      async () => {
+        if (typeof rpcClient.cdp?.close !== "function") {
+          throw new Error("Stagehand CDP transport cannot be detached safely.");
+        }
+        rpcClient.cdp.close();
+      },
+      2_000
+    );
+  } catch (error: unknown) {
+    console.warn(
+      "[automation] Could not disconnect the Browserbase client for human control:",
+      getAutomationTechnicalMessage(error)
+    );
+  }
+}
+
 async function disconnect(
   stagehand: Stagehand | null,
   browser: StagehandBrowser | null
@@ -310,7 +463,7 @@ async function disconnect(
   }
   if (browser) {
     try {
-      await timeAutomationCall("session.browser.close", () => browser.close(), 3_000);
+      await timeAutomationCall("session.browser.close", () => browser.close(), 10_000);
     } catch (error: unknown) {
       failures.push(error);
     }
@@ -357,9 +510,9 @@ async function cleanupSession(
   });
 }
 
-async function firstPageOrNew(browser: StagehandBrowser, url: string): Promise<Page> {
+async function firstPageOrNew(browser: StagehandBrowser): Promise<Page> {
   const pages = await browser.context.pages();
-  return pages[0] ?? (await browser.context.newPage(url));
+  return pages[0] ?? (await browser.context.newPage("about:blank"));
 }
 
 type CookieBannerReporter = (outcome: CookieBannerOutcome) => Promise<void>;
@@ -374,24 +527,168 @@ async function prepareApplicationPage(
   initialPage: Page,
   onCookieBanner?: CookieBannerReporter,
   onApplicationForm?: ApplicationFormReporter,
-  deadlineAt: number = Date.now() + SCAN_FORM_DEADLINE_MS
+  deadlineAt: number = Date.now() + SCAN_FORM_DEADLINE_MS,
+  classifyOptions?: {
+    expectedPlatform?: DetectedPlatform;
+    statusCode?: number;
+    jobMeta?: JobRecordHint;
+    captchaSolver?: CaptchaSolverMonitor;
+    onCaptchaEvent?: (phase: CaptchaPhase) => Promise<void>;
+  }
 ): Promise<FoundApplicationForm> {
   await onApplicationForm?.("Opened job page", "job-page-opened");
   const consent = await dismissCookieBanner(initialPage, stagehand);
   await onCookieBanner?.(consent.outcome);
+
+  // Hotfix 5B: classify the page using fresh observation after goto and
+  // overlay dismissal, before clicking Apply or scanning for a form.
+  let classification = await measureSubAction("page.classify", () =>
+    classifyPage(initialPage, classifyOptions)
+  );
+  console.log("[automation] page.classified", {
+    pageClass: classification.pageClass,
+    evidence: classification.evidence,
+  });
+  await onApplicationForm?.(
+    `Page classified as ${classification.pageClass}`,
+    "page-classified"
+  );
+
+  // Hotfix 5C: if we landed on a job_list board, try to match the exact job
+  // by title/company/location. Never guess or click a random Apply.
+  if (classification.pageClass === "job_list") {
+    const candidates = await measureSubAction("page.extract_listing_candidates", () =>
+      extractListingCandidates(initialPage)
+    );
+    const match = classifyOptions?.jobMeta
+      ? matchListingCandidate(classifyOptions.jobMeta, candidates)
+      : ({ status: "none", candidates } as const);
+
+    if (match.status === "matched") {
+      console.log("[automation] page.listing_resolved", {
+        matchedTitle: match.candidate.title,
+        matchedUrl: match.candidate.url,
+        matchType: match.matchType,
+        score: match.score,
+      });
+      await onApplicationForm?.(
+        `Resolved job from listing: ${match.candidate.title}`,
+        "listing-job-resolved"
+      );
+      await timeAutomationCall("page.listing_goto", () =>
+        initialPage.goto(match.candidate.url, {
+          waitUntil: "domcontentloaded",
+          timeout: 30_000,
+        })
+      );
+      await dismissCookieBanner(initialPage, stagehand);
+      classification = await measureSubAction("page.reclassify", () =>
+        classifyPage(initialPage, classifyOptions)
+      );
+      if (classification.pageClass === "captcha") {
+        await handleCaptchaBlocker(
+          initialPage,
+          "captcha",
+          classifyOptions?.onCaptchaEvent,
+          classifyOptions?.captchaSolver
+        );
+        classification = await measureSubAction(
+          "page.reclassify_after_captcha",
+          () => classifyPage(initialPage, classifyOptions)
+        );
+      }
+      console.log("[automation] page.reclassified", {
+        pageClass: classification.pageClass,
+        evidence: classification.evidence,
+      });
+    }
+
+    if (classification.pageClass === "job_list") {
+      const screenshot = await capturePageScreenshotBase64(initialPage);
+      throw new WrongPageListingError(
+        classification.evidence,
+        screenshot,
+        candidates.slice(0, 15)
+      );
+    }
+  }
+
+  if (classification.pageClass === "login_wall") {
+    throw new BlockerDetectedError("login_wall");
+  }
+  if (classification.pageClass === "captcha") {
+    await handleCaptchaBlocker(
+      initialPage,
+      "captcha",
+      classifyOptions?.onCaptchaEvent,
+      classifyOptions?.captchaSolver
+    );
+    classification = await measureSubAction("page.reclassify_after_captcha", () =>
+      classifyPage(initialPage, classifyOptions)
+    );
+    if (classification.pageClass === "captcha") {
+      throw new BlockerDetectedError("captcha");
+    }
+  }
+  if (classification.pageClass === "closed_or_404") {
+    const isClosed = classification.evidence.matchedSignals.some((s) =>
+      s.includes("job_closed")
+    );
+    throw new BlockerDetectedError(isClosed ? "job_closed" : "not_found");
+  }
+
+  // Hotfix 5C: on job_detail (or resolved listing entry), verify the posting
+  // does not contradict the stored job record.
+  if (
+    (classification.pageClass === "job_detail" ||
+      classification.pageClass === "apply_form") &&
+    classifyOptions?.jobMeta
+  ) {
+    const mismatch = checkJobDetailMismatch(
+      classifyOptions.jobMeta,
+      classification.evidence
+    );
+    if (mismatch.mismatch) {
+      const screenshot = await capturePageScreenshotBase64(initialPage);
+      throw new JobMismatchError(mismatch.reason, screenshot);
+    }
+  }
+
   const result = await findApplicationForm({
     page: initialPage,
     browser,
     stagehand,
     deadlineAt,
+    pageClass: classification.pageClass,
     onCookieBanner,
     onApplicationForm,
   });
-  return result;
+  const resolvedJobTitle =
+    (classification.evidence.h1 || classification.evidence.title || "").trim() || null;
+  return { ...result, resolvedJobTitle };
 }
 
-async function pageHtml(page: Page): Promise<string> {
-  return page.evaluate<string>(() => document.documentElement.outerHTML);
+/**
+ * Lightweight DOM probe for blocker/CAPTCHA detection.
+ * Avoids serializing full `document.documentElement.outerHTML` (~8-10s on large React SPAs).
+ */
+async function probePageBlockerHtml(page: Page): Promise<string> {
+  const probe = await page.evaluate<string>(() => {
+    const captchaEl = document.querySelector(
+      '[src*="captcha"],[src*="recaptcha"],[src*="hcaptcha"],[data-sitekey]'
+    );
+    return JSON.stringify({
+      hasCaptchaEl: Boolean(captchaEl),
+      title: document.title.slice(0, 120),
+      bodySnippet: (document.body?.textContent ?? "").slice(0, 800),
+    });
+  });
+  const { hasCaptchaEl, title, bodySnippet } = JSON.parse(probe) as {
+    hasCaptchaEl: boolean;
+    title: string;
+    bodySnippet: string;
+  };
+  return `<title>${title}</title><body>${hasCaptchaEl ? '<iframe src="recaptcha"></iframe>' : ""}${bodySnippet}</body>`;
 }
 
 /**
@@ -421,9 +718,8 @@ async function extractStructured<Schema extends z.ZodType>(
 
 // ─── CAPTCHA handling (Browserbase built-in solver) ─────────────────────────
 
-export type CaptchaPhase = "detected" | "solved" | "not_solved";
+export type CaptchaPhase = "detected" | "solving" | "solved" | "not_solved";
 
-const CAPTCHA_SOLVE_TIMEOUT_MS = 25_000;
 /*
  * The scan budget has to cover Stagehand setup, a goto (30s), the page settle
  * delay, cookie/consent handling, the scroll-and-scan pass and the field
@@ -431,28 +727,9 @@ const CAPTCHA_SOLVE_TIMEOUT_MS = 25_000;
  * page was killed mid-scan and the run reported a failure right after opening
  * the job page.
  */
-const DETECTION_TIMEOUT_MS = 240_000;
-const FILL_TIMEOUT_MS = 300_000;
 const SCAN_PIPELINE_TIMEOUT_MS = 150_000;
 /** Budget shared by the open -> find-form -> extract part of a scan. */
 const SCAN_FORM_DEADLINE_MS = 45_000;
-
-/** Extract the text of a forwarded CDP `Runtime.consoleAPICalled` event. */
-function consoleEventText(event: PageCDPEvent): string {
-  const params = event.params as unknown as { args?: unknown };
-  const args = params?.args;
-  if (!Array.isArray(args)) return "";
-  return args
-    .map((arg: unknown) => {
-      if (typeof arg === "object" && arg !== null) {
-        const record = arg as Record<string, unknown>;
-        if (typeof record.value === "string") return record.value;
-        if (typeof record.description === "string") return record.description;
-      }
-      return "";
-    })
-    .join(" ");
-}
 
 /**
  * True when the page is actually presenting a CAPTCHA challenge to the user.
@@ -509,56 +786,41 @@ async function hasVisibleCaptchaChallenge(page: Page): Promise<boolean> {
  * "solving" when it starts and finishes; the docs use both
  * "browserbase-solving-started/finished" and "browser-solving-started/completed".
  */
-async function waitForCaptchaSolve(page: Page): Promise<"solved" | "not_solved"> {
-  let finished = false;
-  const listener = (event: PageCDPEvent) => {
-    const text = consoleEventText(event);
-    if (!text || !text.toLowerCase().includes("solving")) return;
-    console.log("[automation] captcha console message:", text);
-    if (/finished|completed/i.test(text)) finished = true;
-  };
-
-  let subscription: CDPSubscription | null = null;
-  try {
-    subscription = await page.on("console", listener);
-  } catch {
-    console.warn("[automation] Could not subscribe to console events for CAPTCHA solving.");
-  }
-
-  try {
-    const deadline = Date.now() + CAPTCHA_SOLVE_TIMEOUT_MS;
-    while (Date.now() < deadline) {
-      if (finished) return "solved";
-      await page.waitForTimeout(1000);
-    }
-    if (finished) return "solved";
-    return (await hasVisibleCaptchaChallenge(page)) ? "not_solved" : "solved";
-  } finally {
-    if (subscription) await subscription.unsubscribe().catch(() => undefined);
-  }
-}
-
 async function handleCaptchaBlocker(
   page: Page,
   blocker: BlockerType | null,
-  onCaptchaEvent?: (phase: CaptchaPhase) => Promise<void>
+  onCaptchaEvent?: (phase: CaptchaPhase) => Promise<void>,
+  solverMonitor?: CaptchaSolverMonitor,
+  afterSubmit = false
 ): Promise<void> {
   // A challenge is only real when it is actually rendered on the page. Page
   // text alone is not sufficient: every supported ATS ships reCAPTCHA markup in
   // its config or stylesheet, which used to abort the run immediately after the
   // page opened - before any scrolling, scanning or filling could happen.
-  const challengeVisible =
-    blocker === "captcha" ||
-    (await hasVisibleCaptchaChallenge(page).catch(() => false));
+  const challengeVisible = await hasVisibleCaptchaChallenge(page).catch(() => false);
 
   if (!challengeVisible) {
+    if (blocker === "captcha") {
+      await onCaptchaEvent?.("detected");
+      await onCaptchaEvent?.("not_solved");
+      throw new BlockerDetectedError("captcha", afterSubmit);
+    }
     if (blocker) throw new BlockerDetectedError(blocker);
     return;
   }
   await onCaptchaEvent?.("detected");
-  const outcome = await waitForCaptchaSolve(page);
-  await onCaptchaEvent?.(outcome === "solved" ? "solved" : "not_solved");
-  if (outcome !== "solved") throw new BlockerDetectedError("captcha");
+  await onCaptchaEvent?.("solving");
+  const monitor = solverMonitor ?? (await monitorBrowserbaseCaptchaSolver(page));
+  const result = await waitForBuiltInCaptchaSolver({
+    monitor,
+    isChallengeVisible: () => hasVisibleCaptchaChallenge(page),
+  });
+  if (result.solved) {
+    await onCaptchaEvent?.("solved");
+    return;
+  }
+  await onCaptchaEvent?.("not_solved");
+  throw new BlockerDetectedError("captcha", afterSubmit);
 }
 
 // ─── 1. Session lifecycle ────────────────────────────────────────────────────
@@ -706,8 +968,10 @@ export async function createAutomationSession(
       ...buildSessionLaunchOptions(undefined, minimal),
     });
 
-  const browser = await createSessionWithFallback(launch, () =>
-    resolveSessionFailure(apiKey, projectId)
+  const browser = await measureSubAction("session.create", () =>
+    createSessionWithFallback(launch, () =>
+      resolveSessionFailure(apiKey, projectId)
+    )
   );
 
   const sessionId = browser.sessionId;
@@ -718,6 +982,7 @@ export async function createAutomationSession(
       "The Browserbase session did not return a session id."
     );
   }
+  setTimingSessionId(sessionId);
 
   try {
     await onSessionCreated?.(sessionId);
@@ -731,6 +996,108 @@ export async function createAutomationSession(
   }
 
   return { sessionId, browser };
+}
+
+async function retrieveBrowserbaseSession(
+  sessionId: string
+): Promise<BrowserbaseSessionStatusInfo> {
+  const { apiKey } = readCredentials();
+  const Browserbase = await getBrowserbase();
+  const session = await new Browserbase({ apiKey }).sessions.retrieve(sessionId);
+  return {
+    id: session.id,
+    status: session.status,
+    connectUrl: (session as { connectUrl?: string | null }).connectUrl ?? null,
+  };
+}
+
+/**
+ * Release a Browserbase session by ID (used when pausing for long user input
+ * so we never hold a 5-minute / 3-concurrency slot across a 24h AskUser pause).
+ */
+export async function releaseBrowserbaseSessionById(sessionId: string): Promise<void> {
+  const cleanId = sessionId?.trim();
+  if (!cleanId) return;
+  try {
+    await timeAutomationCall(
+      "session.browserbase.release",
+      () => releaseSession(cleanId),
+      3_000
+    );
+  } catch (error: unknown) {
+    console.warn(
+      `[automation] Failed to release session ${cleanId}:`,
+      getAutomationTechnicalMessage(error)
+    );
+  }
+}
+
+/**
+ * Reattach to an existing live Browserbase session by `sessionId` (Rule: ONE session per run).
+ * Verifies session status is RUNNING and `connectUrl` is `wss://...`, with 3-try backoff.
+ */
+export async function reattachAutomationSession(
+  sessionId: string
+): Promise<AutomationSession> {
+  const { apiKey } = readCredentials();
+  const { browserbase } = await getStagehandDeps();
+  const info = await retrieveBrowserbaseSession(sessionId);
+  if (info.status !== "RUNNING") {
+    throw new Error(`Browserbase session ${sessionId} is not RUNNING (status=${info.status}).`);
+  }
+  if (info.connectUrl) {
+    validateConnectUrl(info.connectUrl);
+  }
+  const browser = await connectWithRetry({
+    sessionId,
+    retrieveSession: retrieveBrowserbaseSession,
+    connectFn: () =>
+      browserbase.connect({
+        apiKey,
+        sessionId,
+      }),
+  });
+  return { sessionId, browser };
+}
+
+/**
+ * Reuse an existing `sessionId` when its Browserbase status is RUNNING,
+ * or launch a new Browserbase session and notify `onSessionCreated`.
+ */
+export async function getOrCreateAutomationSession(options: {
+  sessionId?: string | null;
+  onSessionCreated?: (sessionId: string) => Promise<void>;
+  fallbackToNew?: boolean;
+} = {}): Promise<AutomationSession & { reused: boolean }> {
+  const { apiKey } = readCredentials();
+  const { browserbase } = await getStagehandDeps();
+  const resolved = await resolveOrCreateLiveSession({
+    existingSessionId: options.sessionId,
+    fallbackToNew: options.fallbackToNew,
+    retrieveSession: retrieveBrowserbaseSession,
+    connectExisting: async (sessionId, connectUrl) => {
+      if (connectUrl) {
+        validateConnectUrl(connectUrl);
+      }
+      return measureSubAction("session.connect", () =>
+        browserbase.connect({ apiKey, sessionId })
+      );
+    },
+    createNewSession: () => createAutomationSession(undefined),
+    onSessionCreated: options.onSessionCreated,
+  });
+  setTimingSessionId(resolved.sessionId);
+  return resolved;
+}
+
+/**
+ * Explicitly close an open Browserbase automation session at the end of a run.
+ */
+export async function closeAutomationSession(
+  session: { sessionId: string; browser: StagehandBrowser; stagehand?: Stagehand | null },
+  operationError: unknown = null
+): Promise<void> {
+  await cleanupSession(session.sessionId, session.stagehand ?? null, session.browser, operationError);
 }
 
 // ─── 2. Detect required fields (Prompt B) ────────────────────────────────────
@@ -757,10 +1124,28 @@ export async function detectRequiredFields(
   // `login_wall` → LOGIN_REQUIRED with a refund. A blanket pre-session block is
   // intentionally avoided so public job postings can still be processed.
 
-  const session = await createAutomationSession(onSessionCreated);
+  const effectiveTimeout = Math.min(DETECTION_TIMEOUT_MS, options.timeoutMs ?? DETECTION_TIMEOUT_MS);
+  await options.onSubStep?.("Opening browser session");
+  const continueOnCurrentPage = options.continueOnCurrentPage === true;
+  let session: AutomationSession & { reused: boolean };
+  try {
+    session = await getOrCreateAutomationSession({
+      sessionId: options.sessionId,
+      onSessionCreated,
+      fallbackToNew: !continueOnCurrentPage,
+    });
+  } catch (error) {
+    if (!continueOnCurrentPage) throw error;
+    throw new AutomationError(
+      "CAPTCHA_SESSION_EXPIRED",
+      "Could not reconnect to the paused CAPTCHA browser session. It may have expired; restart this application to create a new session."
+    );
+  }
   let stagehand: Stagehand | null = null;
   const browser = session.browser;
   let operationError: unknown = null;
+  let monitoredPage: Page | null = null;
+  let captchaSolver: CaptchaSolverMonitor | undefined;
 
   try {
     return await timeAutomationCall(
@@ -769,35 +1154,57 @@ export async function detectRequiredFields(
     const activeStagehand = await createStagehand(browser);
     stagehand = activeStagehand;
 
-    let page = await firstPageOrNew(browser, targetUrl);
+    const existingPages = await browser.context.pages();
+    if (continueOnCurrentPage && existingPages.length === 0) {
+      throw new AutomationError(
+        "CAPTCHA_SESSION_EXPIRED",
+        "The paused CAPTCHA browser no longer has its application page. Restart this application to continue."
+      );
+    }
+    let page = existingPages[0] ?? (await firstPageOrNew(browser));
+    monitoredPage = page;
+    captchaSolver = await monitorBrowserbaseCaptchaSolver(page);
 
-    // Timeout: 30s page load
-    let response = await timeAutomationCall("scan.goto", () =>
-      page.goto(targetUrl, {
-        waitUntil: "domcontentloaded",
-        timeout: 30_000,
-      })
-    );
-
-    let statusCode = response?.status();
-    const redirectedAway = !isExpectedPlatformHost(
-      targetPlatform,
-      await page.url()
-    );
-    const fallbackUrl = options.originalUrl;
-    if (
-      (statusCode === 404 || redirectedAway) &&
-      fallbackUrl &&
-      fallbackUrl !== targetUrl
-    ) {
-      targetUrl = fallbackUrl;
-      response = await timeAutomationCall("scan.goto.fallback", () =>
+    let response: Awaited<ReturnType<Page["goto"]>> | undefined;
+    let statusCode: number | undefined;
+    if (continueOnCurrentPage) {
+      const currentUrl = await page.url();
+      if (!isExpectedPlatformHost(targetPlatform, currentUrl)) {
+        throw new AutomationError(
+          "CAPTCHA_SESSION_EXPIRED",
+          "The paused browser is no longer on the expected application page. Restart this application to continue."
+        );
+      }
+      await options.onSubStep?.("Continuing on the verified application page");
+    } else {
+      await options.onSubStep?.("Loading application page");
+      response = await timeAutomationCall("scan.goto", () =>
         page.goto(targetUrl, {
           waitUntil: "domcontentloaded",
           timeout: 30_000,
         })
       );
       statusCode = response?.status();
+
+      const redirectedAway = !isExpectedPlatformHost(
+        targetPlatform,
+        await page.url()
+      );
+      const fallbackUrl = options.originalUrl;
+      if (
+        (statusCode === 404 || redirectedAway) &&
+        fallbackUrl &&
+        fallbackUrl !== targetUrl
+      ) {
+        targetUrl = fallbackUrl;
+        response = await timeAutomationCall("scan.goto.fallback", () =>
+          page.goto(targetUrl, {
+            waitUntil: "domcontentloaded",
+            timeout: 30_000,
+          })
+        );
+        statusCode = response?.status();
+      }
     }
     if (statusCode === 404) {
       throw new BlockerDetectedError("not_found");
@@ -806,11 +1213,22 @@ export async function detectRequiredFields(
     // Give page 2 seconds for JS execution & DOM population
     await new Promise((resolve) => setTimeout(resolve, 2000));
 
-    // ── Check for blockers immediately (CAPTCHA waits for the solver) ──
-    const initialHtml = await pageHtml(page);
-    await handleCaptchaBlocker(page, detectBlocker(initialHtml, statusCode), onCaptchaEvent);
+    // ── Check for blockers immediately, allowing Browserbase's solver first ──
+    const initialHtml = await probePageBlockerHtml(page);
+    await handleCaptchaBlocker(
+      page,
+      detectBlocker(initialHtml, statusCode),
+      onCaptchaEvent,
+      captchaSolver
+    );
 
     const scanDeadlineAt = Date.now() + SCAN_PIPELINE_TIMEOUT_MS;
+    // Scroll-and-scan in 600px increments first so lazy-loaded sections/fields mount
+    await scrollAndScanPage(page as unknown as ObservablePage, {
+      stepPx: 600,
+      settleMs: 120,
+    }).catch(() => undefined);
+
     const prepared = await timeAutomationCall(
       "scan.find-form",
       () => prepareApplicationPage(
@@ -818,14 +1236,32 @@ export async function detectRequiredFields(
         browser,
         page,
         onCookieBanner,
-        onApplicationForm
+        onApplicationForm,
+        Date.now() + SCAN_FORM_DEADLINE_MS,
+        {
+          expectedPlatform: targetPlatform,
+          statusCode,
+          jobMeta: options.jobMeta,
+          captchaSolver,
+          onCaptchaEvent,
+        }
       ),
       Math.max(1, scanDeadlineAt - Date.now())
     );
     page = prepared.page;
+    if (page !== monitoredPage) {
+      await releaseCaptchaSolverMonitor(monitoredPage);
+      monitoredPage = page;
+      captchaSolver = await monitorBrowserbaseCaptchaSolver(page);
+    }
     // Re-check blockers after interaction
-    const updatedHtml = await pageHtml(page);
-    await handleCaptchaBlocker(page, detectBlocker(updatedHtml), onCaptchaEvent);
+    const updatedHtml = await probePageBlockerHtml(page);
+    await handleCaptchaBlocker(
+      page,
+      detectBlocker(updatedHtml),
+      onCaptchaEvent,
+      captchaSolver
+    );
 
     // ── Scan form with Stagehand extract ──
     const domFieldHints = JSON.stringify(
@@ -839,18 +1275,21 @@ export async function detectRequiredFields(
     );
     const domFields: z.infer<typeof DetectedFieldSchema>[] = prepared.fields.map(
       (field, index) => {
-        const type = FIELD_TYPES.includes(field.type as FieldType)
+        const cleanLabel = sanitizeFieldLabel(field.label);
+        const isResume = isResumeField({ label: field.label, type: field.type }) || isResumeField({ label: cleanLabel, type: field.type });
+        const type = isResume ? "file" : (FIELD_TYPES.includes(field.type as FieldType)
           ? field.type as FieldType
-          : "text";
+          : "text");
+        const category = isResume ? "resume" : inferSemanticCategory(cleanLabel, type);
         return {
-          key: toFieldKey(field.label, index),
-          label: field.label,
+          key: toFieldKey(cleanLabel, index),
+          label: cleanLabel,
           type,
           required: field.required ?? false,
           options: field.options ?? null,
           selector: field.selector ?? null,
-          category: inferSemanticCategory(field.label, type),
-          requiresManualAnswer: isManualAnswerRequired(field.label),
+          category,
+          requiresManualAnswer: isManualAnswerRequired(cleanLabel),
         };
       }
     );
@@ -868,7 +1307,9 @@ export async function detectRequiredFields(
 
     const seen = new Set<string>();
     const detectedFields: DetectedField[] = fields.map((field, index) => {
-      const base = toFieldKey(field.label || field.key, index);
+      const cleanLabel = sanitizeFieldLabel(field.label);
+      const isResume = isResumeField({ label: field.label, type: field.type, category: field.category }) || isResumeField({ label: cleanLabel, type: field.type, category: field.category });
+      const base = toFieldKey(cleanLabel || field.key, index);
       let key = base;
       let suffix = 2;
       while (seen.has(key)) {
@@ -876,15 +1317,10 @@ export async function detectRequiredFields(
       }
       seen.add(key);
 
-      const category =
-        field.category || inferSemanticCategory(field.label, field.type);
-
-      const requiresManual =
-        field.requiresManualAnswer || isManualAnswerRequired(field.label);
-      const fieldLabelKey = toFieldKey(field.label || field.key, index);
+      const fieldLabelKey = toFieldKey(cleanLabel || field.key, index);
       const fieldKey = toFieldKey(field.key, index);
       const matchingDomField = prepared.fields.find((hint: FormField) =>
-        toFieldKey(hint.label, index) === fieldLabelKey
+        toFieldKey(sanitizeFieldLabel(hint.label), index) === fieldLabelKey
       ) ?? prepared.fields.find((hint: FormField) =>
         Boolean(hint.name) && toFieldKey(hint.name, index) === fieldKey
       );
@@ -892,10 +1328,15 @@ export async function detectRequiredFields(
         ? matchingDomField.options
         : field.options ?? undefined;
 
+      const effectiveType = isResume ? "file" : (matchingDomField?.type === "select" ? "select" : field.type);
+      const category = isResume ? "resume" : (field.category || inferSemanticCategory(cleanLabel, effectiveType));
+      const requiresManual =
+        field.requiresManualAnswer || isManualAnswerRequired(cleanLabel);
+
       return {
         key,
-        label: field.label,
-        type: matchingDomField?.type === "select" ? "select" : field.type,
+        label: cleanLabel,
+        type: effectiveType,
         required: matchingDomField?.required ?? field.required,
         options: groundedOptions,
         section: field.section ?? undefined,
@@ -912,20 +1353,33 @@ export async function detectRequiredFields(
       fields: detectedFields,
       scanDurationMs,
       applicationUrl: (await page.url()) || targetUrl,
+      resolvedJobTitle: prepared.resolvedJobTitle ?? null,
     };
       },
-      DETECTION_TIMEOUT_MS
+      effectiveTimeout
     );
   } catch (error: unknown) {
     operationError = error;
     throw error;
   } finally {
-    await cleanupSession(session.sessionId, stagehand, browser, operationError);
+    const isCaptchaPause =
+      Boolean(options.keepSessionOpenOnCaptcha) &&
+      operationError instanceof BlockerDetectedError &&
+      (operationError.blocker === "captcha" ||
+        operationError.blocker === "login_wall");
+    await releaseCaptchaSolverMonitor(monitoredPage);
+    if (isCaptchaPause) {
+      await disconnectForHumanGate(stagehand, browser);
+    } else if (!options.keepSessionOpen || operationError) {
+      await cleanupSession(session.sessionId, stagehand, browser, operationError);
+    } else if (stagehand) {
+      await closeStagehandOnly(stagehand);
+    }
   }
 }
 
 /**
- * Reopen a scanned form in a fresh session and fill the persisted field map.
+ * Reopen or reuse a scanned form session and fill the persisted field map.
  * This intentionally does not run field extraction again after user input.
  */
 export async function fillApplicationForm(input: {
@@ -937,45 +1391,109 @@ export async function fillApplicationForm(input: {
   resumeUrl: string;
   profileSummary: string;
   dryRun: boolean;
+  sessionId?: string | null;
+  keepSessionOpen?: boolean;
+  timeoutMs?: number;
   onSessionCreated?: (sessionId: string) => Promise<void>;
   onCookieBanner?: CookieBannerReporter;
   onApplicationForm?: ApplicationFormReporter;
+  onCaptchaEvent?: (phase: CaptchaPhase) => Promise<void>;
+  onSubStep?: (subStep: string) => Promise<void> | void;
+  /** Hotfix 4: field keys already verified on a previous Inngest attempt → skip on retry. */
+  verifiedFieldKeys?: ReadonlySet<string>;
+  /** Hotfix 4: called after each field attempt for per-field progress persistence. */
+  onFieldFilled?: (fieldKey: string, succeeded: boolean) => Promise<void>;
+  /** Hotfix 5C: job metadata used to resolve job_list pages and detect job_mismatch. */
+  jobMeta?: JobRecordHint;
+  /** Keep the Browserbase session RUNNING for a CAPTCHA or login wall so the user can resolve it in Watch Live. */
+  keepSessionOpenOnCaptcha?: boolean;
+  /** Resume the paused Browserbase session without navigating away from its current page. */
+  continueOnCurrentPage?: boolean;
+  /** Verify a CAPTCHA-resolved page without filling fields or clicking Submit again. */
+  continueAfterSubmit?: boolean;
 }): Promise<FormFillResult> {
   let targetUrl = resolveApplicationUrl(input.url);
   const targetPlatform = input.platform ?? detectPlatform(targetUrl);
-  const session = await createAutomationSession(input.onSessionCreated);
+  const effectiveTimeout = Math.min(FILL_TIMEOUT_MS, input.timeoutMs ?? FILL_TIMEOUT_MS);
+  await input.onSubStep?.("Opening browser session");
+  const continueOnCurrentPage = input.continueOnCurrentPage === true;
+  let session: AutomationSession & { reused: boolean };
+  try {
+    session = await measureSubAction("fill.session_acquire", () =>
+      getOrCreateAutomationSession({
+        sessionId: input.sessionId,
+        onSessionCreated: input.onSessionCreated,
+        fallbackToNew: !continueOnCurrentPage,
+      })
+    );
+  } catch (error) {
+    if (!continueOnCurrentPage) throw error;
+    throw new AutomationError(
+      "CAPTCHA_SESSION_EXPIRED",
+      "Could not reconnect to the paused CAPTCHA browser session. It may have expired; restart this application to create a new session."
+    );
+  }
   let stagehand: Stagehand | null = null;
   const browser = session.browser;
   let operationError: unknown = null;
+  let monitoredPage: Page | null = null;
+  let captchaSolver: CaptchaSolverMonitor | undefined;
 
   try {
     return await timeAutomationCall(
       "fill.function",
       async () => {
-    const activeStagehand = await createStagehand(browser);
-    stagehand = activeStagehand;
-    const page = await firstPageOrNew(browser, targetUrl);
-    let response = await timeAutomationCall("fill.goto", () =>
-      page.goto(targetUrl, {
-        waitUntil: "domcontentloaded",
-        timeout: 30_000,
-      })
+    const activeStagehand = await measureSubAction("fill.stagehand_create", () =>
+      createStagehand(browser)
     );
+    stagehand = activeStagehand;
+    const existingPages = await browser.context.pages();
+    if (continueOnCurrentPage && existingPages.length === 0) {
+      throw new AutomationError(
+        "CAPTCHA_SESSION_EXPIRED",
+        "The paused CAPTCHA browser no longer has its application page. Restart this application to continue."
+      );
+    }
+    const page = await measureSubAction("fill.first_page", async () =>
+      existingPages[0] ?? firstPageOrNew(browser)
+    );
+    monitoredPage = page;
+    captchaSolver = await monitorBrowserbaseCaptchaSolver(page);
+    let response: Awaited<ReturnType<Page["goto"]>> | undefined;
 
-    if (
-      (response?.status() === 404 ||
-        !isExpectedPlatformHost(targetPlatform, await page.url())) &&
-      input.fallbackUrl
-    ) {
-      const fallbackUrl = resolveApplicationUrl(input.fallbackUrl);
-      if (fallbackUrl !== targetUrl) {
-        targetUrl = fallbackUrl;
-        response = await timeAutomationCall("fill.goto.fallback", () =>
-          page.goto(targetUrl, {
+    if (continueOnCurrentPage) {
+      const currentUrl = await page.url();
+      if (!isExpectedPlatformHost(targetPlatform, currentUrl)) {
+        throw new AutomationError(
+          "CAPTCHA_SESSION_EXPIRED",
+          "The paused browser is no longer on the expected application page. Restart this application to continue."
+        );
+      }
+      await input.onSubStep?.("Continuing on the verified application page");
+    } else {
+      await input.onSubStep?.("Loading application page");
+      response = await timeAutomationCall("fill.goto", () =>
+        page.goto(targetUrl, {
             waitUntil: "domcontentloaded",
             timeout: 30_000,
           })
         );
+
+      if (
+        (response?.status() === 404 ||
+          !isExpectedPlatformHost(targetPlatform, await page.url())) &&
+        input.fallbackUrl
+      ) {
+        const fallbackUrl = resolveApplicationUrl(input.fallbackUrl);
+        if (fallbackUrl !== targetUrl) {
+          targetUrl = fallbackUrl;
+          response = await timeAutomationCall("fill.goto.fallback", () =>
+            page.goto(targetUrl, {
+              waitUntil: "domcontentloaded",
+              timeout: 30_000,
+            })
+          );
+        }
       }
     }
 
@@ -983,33 +1501,103 @@ export async function fillApplicationForm(input: {
       throw new BlockerDetectedError("not_found");
     }
 
-    await page.waitForTimeout(2000);
-    await handleCaptchaBlocker(page, detectBlocker(await pageHtml(page), response?.status()));
+    await measureSubAction("fill.page_settle_2s", () => page.waitForTimeout(2000));
+    await measureSubAction("fill.blocker_check", async () => {
+      const minimalHtml = await probePageBlockerHtml(page);
+      await handleCaptchaBlocker(
+        page,
+        detectBlocker(minimalHtml, response?.status()),
+        input.onCaptchaEvent,
+        captchaSolver,
+        input.continueAfterSubmit
+      );
+    });
 
-    const prepared = await prepareApplicationPage(
-      activeStagehand,
-      browser,
-      page,
-      input.onCookieBanner,
-      input.onApplicationForm
+    if (input.continueAfterSubmit) {
+      await input.onSubStep?.("Verifying submission after CAPTCHA");
+      return await measureSubAction("fill.confirm_existing_submission", () =>
+        confirmExistingSubmission(page)
+      );
+    }
+
+    await input.onSubStep?.("Dismissing cookie banner");
+    const prepared = await measureSubAction("fill.prepare_page", () =>
+      prepareApplicationPage(
+        activeStagehand,
+        browser,
+        page,
+        input.onCookieBanner,
+        input.onApplicationForm,
+        Date.now() + SCAN_FORM_DEADLINE_MS,
+        {
+          expectedPlatform: targetPlatform,
+          statusCode: response?.status(),
+          jobMeta: input.jobMeta,
+          captchaSolver,
+          onCaptchaEvent: input.onCaptchaEvent,
+        }
+      )
     );
     const normalizedPage = prepared.page;
-    return await fillAndSubmitForm({
-      stagehand: activeStagehand,
-      page: normalizedPage,
-      fields: input.fields,
-      mappings: input.mappings,
-      resumeUrl: input.resumeUrl,
-      profileSummary: input.profileSummary,
-      dryRun: input.dryRun,
-    });
+    if (normalizedPage !== monitoredPage) {
+      await releaseCaptchaSolverMonitor(monitoredPage);
+      monitoredPage = normalizedPage;
+      captchaSolver = await monitorBrowserbaseCaptchaSolver(normalizedPage);
+    }
+    await input.onSubStep?.("Filling application fields");
+    return await measureSubAction("fill.form_and_submit", () =>
+      fillAndSubmitForm({
+        stagehand: activeStagehand,
+        page: normalizedPage,
+        fields: input.fields,
+        mappings: input.mappings,
+        resumeUrl: input.resumeUrl,
+        profileSummary: input.profileSummary,
+        dryRun: input.dryRun,
+        // prepareApplicationPage already dismissed the cookie banner; skip it.
+        cookieAlreadyHandled: true,
+        // Hotfix 4: pass through retry-resume callbacks.
+        verifiedFieldKeys: input.verifiedFieldKeys,
+        onFieldFilled: input.onFieldFilled,
+        onPostSubmitCaptcha: async () => {
+          if (!(await hasVisibleCaptchaChallenge(normalizedPage).catch(() => false))) {
+            return;
+          }
+          await handleCaptchaBlocker(
+            normalizedPage,
+            "captcha",
+            input.onCaptchaEvent,
+            captchaSolver,
+            true
+          );
+        },
+      })
+    );
       },
-      FILL_TIMEOUT_MS
+      effectiveTimeout
     );
   } catch (error: unknown) {
     operationError = error;
     throw error;
   } finally {
-    await cleanupSession(session.sessionId, stagehand, browser, operationError);
+    const isCaptchaPause =
+      Boolean(input.keepSessionOpenOnCaptcha) &&
+      operationError instanceof BlockerDetectedError &&
+      (operationError.blocker === "captcha" ||
+        operationError.blocker === "login_wall");
+    await releaseCaptchaSolverMonitor(monitoredPage);
+    if (isCaptchaPause) {
+      await measureSubAction("fill.disconnect_for_human", () =>
+        disconnectForHumanGate(stagehand, browser)
+      );
+    } else if (!input.keepSessionOpen || operationError) {
+      await measureSubAction("fill.session_cleanup", () =>
+        cleanupSession(session.sessionId, stagehand, browser, operationError)
+      );
+    } else if (stagehand) {
+      await measureSubAction("fill.stagehand_close_only", () =>
+        closeStagehandOnly(stagehand)
+      );
+    }
   }
 }

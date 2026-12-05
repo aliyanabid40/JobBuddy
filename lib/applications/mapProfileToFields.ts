@@ -56,6 +56,45 @@ export function hasKeyword(haystack: string, ...keywords: string[]): boolean {
   return keywords.some((kw) => norm.includes(` ${normalize(kw)} `));
 }
 
+/** Labels that indicate the field wants the résumé file itself. */
+export const RESUME_PATTERN = /\b(resume|cv|curriculum vitae)\b|attach|accepted file types/i;
+
+/** Strip raw button text / helper notes from upload widgets so labels are human readable. */
+export function sanitizeFieldLabel(rawLabel: string): string {
+  if (!rawLabel) return "";
+  let clean = rawLabel;
+
+  // Inline-SVG accessibility fallback text (e.g. Workable icon <desc> nodes) leaks
+  // in because labels are read from textContent, which ignores aria-hidden.
+  clean = clean.replace(/(?:SVGs?\s+not\s+supported[^.]*\.?\s*)+/gi, "");
+
+  // If the label contains Resume/CV or Resume or CV followed by upload button texts
+  const resumePrefixMatch = clean.match(/^(.*?\b(?:resume\s*\/\s*cv|resume|cv|curriculum vitae)\b[\s*:]*)/i);
+  if (resumePrefixMatch) {
+    return resumePrefixMatch[1].replace(/[\s*:/-]+$/g, "").trim();
+  }
+
+  clean = clean.replace(/Attach\s*Attach/gi, "");
+  clean = clean.replace(/Enter manually\s*Enter manually/gi, "");
+  clean = clean.replace(/(Attach|Dropbox|Google Drive|Enter manually|Browse|Upload from computer|Upload file)/gi, "");
+  clean = clean.replace(/Accepted file types:.*$/gi, "");
+  clean = clean.replace(/File types:.*$/gi, "");
+  clean = clean.replace(/\(pdf,\s*doc,\s*docx[^\)]*\)/gi, "");
+  clean = clean.replace(/max(imum)?\s*file\s*size.*$/gi, "");
+  clean = clean.replace(/\s+/g, " ").trim();
+  clean = clean.replace(/^[\s*:/-]+|[\s*:/-]+$/g, "").trim();
+  // Deliberately return "" when nothing meaningful survives (e.g. a label that
+  // was entirely SVG fallback text). Callers fall back to field.key.
+  return clean;
+}
+
+/** Check if a field represents a resume/CV upload. */
+export function isResumeField(field: { label?: string; type?: string; category?: string | null }): boolean {
+  if (field.type === "file" || field.category === "resume") return true;
+  if (field.label && RESUME_PATTERN.test(field.label)) return true;
+  return false;
+}
+
 /** Sensitive legal and work eligibility categories. */
 const SENSITIVE_CATEGORIES: readonly SemanticCategory[] = [
   "work_auth",
@@ -236,7 +275,12 @@ export function validateAnswerForField(
   // 2. Choice Field Check (select, radio):
   // Must match one of the exact visible options!
   if (field.type === "select" || field.type === "radio") {
-    if (!field.options?.length) return null;
+    if (!field.options?.length) {
+      // Detection artifact: a radio/select reported without options (e.g. each
+      // Yes/No choice was scanned as its own field). Treat as free text so the
+      // user can still answer instead of being stuck on an unrejectable field.
+      return trimmed;
+    }
     const matched = matchOption(trimmed, field.options);
     if (!matched) return null;
     return matched;
@@ -265,10 +309,18 @@ export function validateAnswerForField(
     return JSON.stringify(matchedOptions);
   }
 
-  // 3. Number Field Check:
+  // 3. Number / Phone Field Check:
   if (field.type === "number") {
+    if (category === "phone" || hasKeyword(label, "phone", "mobile", "cell", "tel")) {
+      const digits = trimmed.replace(/\D/g, "");
+      return digits.length > 0 ? digits : null;
+    }
     if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) return null;
     return String(Number(trimmed));
+  }
+
+  if (field.type === "tel") {
+    return trimmed;
   }
 
   if (field.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
@@ -276,6 +328,12 @@ export function validateAnswerForField(
   }
 
   // 4. URL Field Check:
+  // File field handling: accept any non-empty string (e.g., signed URL) as valid
+  if (field.type === "file") {
+    // Assume the stored path is a URL or identifier; no further validation needed
+    return trimmed;
+  }
+  // URL field handling
   if (field.type === "url") {
     if (!/^https?:\/\//i.test(trimmed)) {
       if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(trimmed)) {
@@ -343,7 +401,13 @@ export function mapProfileToFields(
 
   const mappings: FieldMapping[] = [];
 
-  for (const field of fields) {
+  for (const rawField of fields) {
+    const cleanLabel = sanitizeFieldLabel(rawField.label || rawField.key);
+    const isResume = isResumeField(rawField) || isResumeField({ ...rawField, label: cleanLabel });
+    const field: DetectedField = isResume
+      ? { ...rawField, label: cleanLabel, type: "file", category: "resume" }
+      : { ...rawField, label: cleanLabel };
+
     const label = field.label || field.key;
     const normLabel = normalize(label);
     const category = field.category;
@@ -353,29 +417,46 @@ export function mapProfileToFields(
     let source: MappingSource = "unmapped";
     let status: FieldMappingStatus = "optional_skipped";
 
-    // ── Pipeline Step A: Saved Answers ──────────────────────────────────────
-    const saved = savedAnswers.find((answer) => {
-      if (!answer.answer) return false;
-      const categoryMatches =
-        !answer.category || !category || answer.category === category;
-      const exactFieldKey =
-        answer.field_key && normalize(answer.field_key) === normalize(field.key);
-      const exactQuestion = normalize(answer.question_key) === normLabel;
-      return categoryMatches && (exactFieldKey || exactQuestion);
-    })?.answer;
-
-    if (saved !== undefined && saved !== null && saved !== "") {
-      const validated = validateAnswerForField(saved, field);
-      if (validated) {
-        candidateValue = validated;
-        source = "saved_answer";
+    // ── Resume Auto-Mapping Guardrail ──────────────────────────────────────
+    if (isResume) {
+      if (profile.resume?.storage_path) {
+        candidateValue = profile.resume.storage_path;
+        profileKey = "resume";
+        source = "profile";
         status = "filled";
+      } else {
+        candidateValue = null;
+        profileKey = "resume";
+        source = "none";
+        status = field.required ? "missing" : "optional_skipped";
+      }
+    }
+
+    // ── Pipeline Step A: Saved Answers ──────────────────────────────────────
+    if (!candidateValue) {
+      const saved = savedAnswers.find((answer) => {
+        if (!answer.answer) return false;
+        const categoryMatches =
+          !answer.category || !category || answer.category === category;
+        const exactFieldKey =
+          answer.field_key && normalize(answer.field_key) === normalize(field.key);
+        const exactQuestion = normalize(answer.question_key) === normLabel;
+        return categoryMatches && (exactFieldKey || exactQuestion);
+      })?.answer;
+
+      if (saved !== undefined && saved !== null && saved !== "") {
+        const validated = validateAnswerForField(saved, field);
+        if (validated) {
+          candidateValue = validated;
+          source = "saved_answer";
+          status = "filled";
+        }
       }
     }
 
     // ── Pipeline Step B: Sensitive / Legal / Sponsorship Guardrail ─────────
     // If not answered in saved answers, NEVER guess or pull from unrelated profile keys!
-    if (!candidateValue && isSensitiveField(label, category)) {
+    if (!candidateValue && !isResume && isSensitiveField(label, category)) {
       if (isEEOField(label, category)) {
         const decline = findDeclineOption(field.options);
         if (decline) {
@@ -441,9 +522,15 @@ export function mapProfileToFields(
         }
       }
       // Phone
-      else if (category === "phone" || field.type === "tel" || hasKeyword(label, "phone", "telephone", "mobile", "cell")) {
-        if (profile.phone) {
-          candidateValue = profile.phone;
+      else if (
+        category === "phone" ||
+        field.type === "tel" ||
+        hasKeyword(label, "phone", "telephone", "mobile", "cell", "contact number", "phone number") ||
+        normLabel === "phone" ||
+        normLabel === "tel"
+      ) {
+        if (profile.phone && profile.phone.trim().length > 0) {
+          candidateValue = profile.phone.trim();
           profileKey = "phone";
           source = "profile";
         }
@@ -576,7 +663,18 @@ export function mapProfileToFields(
     });
   }
 
-  const missingFields = mappings.filter((m) => m.status === "missing" || m.status === "needs_answer");
+  const missingFields = mappings.filter((m) => {
+    if (m.status !== "missing" && m.status !== "needs_answer") return false;
+    const isResume =
+      m.fieldType === "file" ||
+      m.category === "resume" ||
+      m.profileKey === "resume" ||
+      RESUME_PATTERN.test(m.label);
+    if (isResume && profile.resume?.storage_path) {
+      return false;
+    }
+    return true;
+  });
   const filledCount = mappings.filter((m) => m.status === "filled").length;
   const missingCount = mappings.filter((m) => m.status === "missing").length;
   const needsAnswerCount = mappings.filter((m) => m.status === "needs_answer").length;

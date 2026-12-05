@@ -19,23 +19,38 @@
 
 import type { Page, Stagehand, StagehandBrowser } from "@browserbasehq/stagehand";
 
-import type { DetectedPlatform } from "../automation-types";
+import type { DetectedPlatform } from "../automation-types.ts";
 import {
   isApplicationFieldSignal,
   isExpectedPlatformHost,
-} from "./applicationFieldSignals";
-import { timeAutomationCall } from "./diagnostics";
+} from "./applicationFieldSignals.ts";
+import { timeAutomationCall } from "./diagnostics.ts";
 import {
   dismissCookieBanner,
+  removeDarkOverlays,
   type CookieBannerOutcome,
-} from "./dismissCookieBanner";
+} from "./dismissCookieBanner.ts";
 
 // ─── Errors / shapes ─────────────────────────────────────────────────────────
 
+export interface FormNotFoundDetail {
+  pageClass?: string;
+  url: string;
+  frameCount: number;
+  inputsSeen: number;
+  screenshotBase64?: string | null;
+}
+
 export class AutomationFormNotFoundError extends Error {
-  constructor() {
-    super("No visible application form was found after opening the apply flow.");
+  readonly detail?: FormNotFoundDetail;
+
+  constructor(detail?: FormNotFoundDetail) {
+    const summary = detail
+      ? ` (class=${detail.pageClass ?? "unknown"}, url=${detail.url}, frames=${detail.frameCount}, inputs=${detail.inputsSeen})`
+      : "";
+    super(`No visible application form was found after opening the apply flow.${summary}`);
     this.name = "AutomationFormNotFoundError";
+    this.detail = detail;
   }
 }
 
@@ -299,6 +314,8 @@ async function handleCookieBanner(
   onCookieBanner?: (outcome: CookieBannerOutcome) => Promise<void>
 ): Promise<void> {
   const result = await dismissCookieBanner(page, stagehand);
+  // Remove any dark overlays left over after dismissing the banner
+  await removeDarkOverlays(page);
   console.log("[automation] cookie banner", {
     outcome: result.outcome,
     bannerFound: result.bannerFound,

@@ -27,23 +27,31 @@ export type BlockerType =
  * sponsorship, visas, work authorisation, citizenship, clearance, residency.
  */
 export const SENSITIVE_QUESTION_PATTERN =
-  /sponsor|\bvisa\b|immigration|citizenship|work\s+authori[sz]|right\s+to\s+work|security\s+clearance|residency\s+status|\bethnicity\b|\brace\b|\bgender\b|veteran|\bdisabilit/i;
+  /sponsor|\bvisa\b|immigration|citizenship|work\s+authori[sz]|authori[sz]\w*\s+(?:to\s+)?work|right\s+to\s+work|security\s+clearance|residency\s+status|\bethnicity\b|\brace\b|\bgender\b|veteran|\bdisabilit/i;
 
 /** True when a field needs a human decision instead of an auto-generated guess. */
 export function isManualAnswerRequired(label: string): boolean {
   return SENSITIVE_QUESTION_PATTERN.test(label);
 }
 
-/** Regex patterns for detecting CAPTCHA / bot challenges in HTML/text. */
+/**
+ * Regex patterns for detecting CAPTCHA / bot challenges in page TEXT.
+ *
+ * These deliberately match only the challenge copy shown to a human. Matching
+ * widget names ("recaptcha", "turnstile", "data-sitekey") against raw page HTML
+ * is unsafe: Greenhouse embeds a GOOGLE_RECAPTCHA_INVISIBLE_KEY in its config,
+ * Lever ships ".g-recaptcha" rules in its stylesheet plus a pre-rendered
+ * data-sitekey, and Workable ships "recaptcha":false in its bootstrap JSON.
+ * All of those made every supported ATS look like a live CAPTCHA.
+ *
+ * Real challenges are confirmed at runtime against the live DOM (a visible
+ * widget with a non-zero box) instead; see `hasVisibleCaptchaChallenge`.
+ */
 const CAPTCHA_PATTERNS = [
-  /recaptcha/i,
-  /hcaptcha/i,
-  /cf-turnstile/i,
-  /challenges\.cloudflare\.com/i,
-  /arkoselabs/i,
-  /datadome/i,
-  /perimeterx/i,
   /verify\s+you\s+are\s+human/i,
+  /are\s+you\s+a\s+robot/i,
+  /please\s+complete\s+the\s+(re)?captcha/i,
+  /complete\s+the\s+(re)?captcha\s+challenge/i,
   /please\s+complete\s+the\s+security\s+check/i,
   /robot\s+check/i,
   /bot\s+detection/i,

@@ -201,7 +201,10 @@ function RecentActivityCard({
                 {act!.text}
               </p>
             </div>
-            <span className="text-[10px] flex-shrink-0 text-muted-foreground">
+            <span
+              className="text-[10px] flex-shrink-0 text-muted-foreground"
+              suppressHydrationWarning
+            >
               {act!.time}
             </span>
           </div>

@@ -71,7 +71,7 @@ Deadlines in code (source of truth): `DETECT_RUN_DEADLINE_MS = SUBMIT_RUN_DEADLI
 | 6 | classifier before click | fixed | run `a219b9ac` emitted `page-classified=apply_form` before fill. |
 | 7 | `db_error` vs `application_not_found` | fixed | `lib/inngest/submitContext.ts` + behavioural test `tests/part1_submit_context.test.mjs`. |
 | 8 | deadline timers after completion | fixed | `executeWithRunDeadline` clears timer in `finally` (`runGuards.ts` L117–119); run `a219b9ac` had NO `deadline-*` events. |
-| 9 | captcha/login pause at ANY stage | partial | detect-stage pause proven on Lever + Greenhouse (run `d1c4a2f8`). Submit-stage code exists; same-session resume deviation open (see Part D). |
+| 9 | captcha/login pause at ANY stage | partial | Solver-first + 10m human pause + strict same-session/current-page resume are implemented and covered by tests. Prior live run `7103c4af` ended the session early; the updated `keepAlive`/transport-disconnect path still needs a fresh real CAPTCHA resume proof (see Part D). |
 | 10 | Inngest memory mode / project match | fixed | env `NEXT_PUBLIC_SUPABASE_URL` ref == MCP ref == `adizcgpjzmxjfcqpzmnj`; app `/api/inngest` HTTP 200; Inngest `:8288/health` 200. |
 | 11 | sweeper cron | intentionally off | `sweepOrphanedSessions` still commented out of `functions` array. |
 
@@ -80,11 +80,15 @@ Deadlines in code (source of truth): `DETECT_RUN_DEADLINE_MS = SUBMIT_RUN_DEADLI
 - Pre-submit re-verification already runs (`verifyFormBeforeSubmit` before the dry-run return; `preSubmitVerifyRequiredFields` in `safeSubmitAndConfirm`).
 - Confirmation capture enhanced: `detectSubmissionSuccess` now returns `confirmationUrl` + `referenceNumber` (scraped) alongside `confirmationText`; threaded through `FormFillResult` and logged in the `application_submitted` event with `sessionReplayUrl` as visual proof. No proof → `isSuccess:false` → caller throws → status NEVER `submitted` (tests 12d/12e + part7/part8).
 
-## PART D — SESSION-PAUSE DEVIATION (open)
-Intended: keep the Browserbase session RUNNING across a captcha pause (`closeStagehandOnly`). Observed: with `keepAlive=false` the session auto-ends before the human resumes (session `7103c4af` ENDED at 13:18:26, resume at 13:19:15) → resume creates a NEW session which risks `cdp_connect_failed` and re-classifies the captcha. Pause/resume STILL completes (attempt 2 pauses again), but the same-session intent does not hold. Fix option: enable Browserbase `keepAlive` for captcha-paused runs, then release before the 24h wait.
+## PART D — CAPTCHA PAUSE / RESUME (code done; live proof pending)
+- Built-in solver gets a bounded attempt and is accepted only after the visible challenge clears. Otherwise the UI offers an interactive Browserbase control tab; embedded view stays read-only.
+- Human pause keeps the Browserbase session alive (`keepAlive: true`, 30-minute Browserbase lifetime vs 10-minute human wait) and detaches the Stagehand/CDP transport without calling `browser.close()` (which releases the session).
+- Resume validates the RUNNING session and expected ATS host, forbids fallback to a new session, and continues the current page without `goto()`.
+- If CAPTCHA appears after the final Submit click, resume is marked `resumeAfterSubmit` and only checks confirmation evidence. It never fills or clicks Submit again; without proof it remains unconfirmed.
+- Previous live run `7103c4af` observed session `ENDED` before resume while `keepAlive=false`. Updated lifecycle behavior passes automated tests, but a fresh real CAPTCHA pause + human solve + same-session continuation is still required to close Bug 9. Do not mark this part complete until that run is observed.
 
 ## OPEN ISSUES
-- Bug 9: detect-stage captcha pause proven (Lever + Greenhouse); submit-stage pause only code-verified. Same-session resume deviation open (Part D).
+- Bug 9: detect-stage captcha pause proven (Lever + Greenhouse); submit-stage and same-session resume have automated coverage but still need a fresh live CAPTCHA run (Part D).
 - Lever + Greenhouse real fill blocked on a genuine cloud CAPTCHA/bot-check (datacenter IP). No proxy/stealth enabled.
 - Real submit click (`AI_APPLY_DRY_RUN=false`) never exercised by an agent (by design) — see Part F.
 - Event mismatch: `POST /api/applications/[id]/answers` also sends `job/apply.ready` (no receiver).
@@ -112,8 +116,7 @@ Dry-run is proven (run `b9454090-7715-49f2-96d3-555826dddba7`, Workable/Devsinc 
 ### Still untested / risky (be honest)
 - **Lever + Greenhouse real fill**: blocked by a genuine cloud CAPTCHA/bot-check (datacenter IP). `solveCaptchas:true` did not clear it. Options if needed: enable `BROWSERBASE_PROXIES` / residential proxy / `BROWSERBASE_ADVANCED_STEALTH` (all OFF by default). Not changed here.
 - **Real submit click** with `AI_APPLY_DRY_RUN=false`: never exercised by an agent (by design).
-- **Submit-stage captcha pause**: code path exists; only detect-stage pause was proven by a real run.
-- **Same-session resume after pause**: does NOT hold (see Part D deviation) — a fresh session is created on resume.
+- **Submit-stage CAPTCHA and same-session resume**: updated code path is typechecked and tested, but not yet proven with a fresh live CAPTCHA solve; previous `keepAlive=false` run ended the session before resume.
 - **Confirmation reference-number scrape**: regex-based; a site whose reference text does not match may yield `unconfirmed` even though it did submit (safe default, but verify manually).
 
 ### REMINDER: re-enable the sweeper

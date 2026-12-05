@@ -1,7 +1,7 @@
 import "server-only";
 
-import { createAdminClient } from "@/lib/supabase/admin";
-import type { FieldMapping } from "@/lib/automation-types";
+import { createAdminClient } from "../supabase/admin.ts";
+import type { FieldMapping } from "../automation-types.ts";
 
 /**
  * @file lib/applications/runs.ts

@@ -1,0 +1,86 @@
+---
+description: Safety rules and feature flow constraints for JobBuddy additions
+alwaysApply: true
+---
+
+# SAFETY RULES (apply to every part)
+
+- All work is ADDITIVE. Never delete or rewrite existing working features:
+  jobs listing, save job, resume upload/parse, profile, application status,
+  Inngest apply flow, Stripe billing, credits.
+- Prefer new files/folders. Edit existing files only with minimal targeted
+  changes, and list every existing file touched at the end of each part.
+- Never rename or change the meaning of existing DB columns, statuses, routes,
+  or function names. New data goes in NEW tables or NEW nullable columns via a
+  new migration using IF NOT EXISTS. Enable RLS like existing tables.
+- Never hardcode the Gemini model name or any API key; use env variables.
+- Gemini is FREE tier: batch calls, cache results in DB, cheapest suitable
+  model, temperature 0 for scoring, handle 429 with retry and graceful
+  fallback.
+- If a new feature fails (AI error, timeout), the existing flow must keep
+  working exactly as before.
+- Reuse existing shadcn/ui components, primary color, toast system, layouts.
+- Constant MATCH_THRESHOLD = 60 (percent) in one shared config file.
+- After each part run npm run build and fix errors.
+
+---
+
+# FEATURE FLOW (how everything must work together)
+
+1. MATCH SCORE
+   - Trigger: lazily, when the Jobs page loads and a job has no score for the
+     current resume_hash. Score only jobs in the current page/visible list, in
+     batches of 5-10, never all jobs at once. Show skeleton badges while
+     scoring; jobs appear as scores arrive.
+   - Strict mode ON (default): jobs < 60 are hidden and counted in
+     hidden_count.
+   - Auto-apply guard: AI apply is allowed only if score >= MATCH_THRESHOLD.
+     If below, show a confirm dialog "Low match (X%). Apply anyway?" Manual
+     apply is never blocked.
+   - When the resume changes (new resume_hash), old scores are ignored and
+     recomputed lazily.
+
+2. ATS SCORE
+   - Trigger: automatically after resume parsing finishes (background), plus
+     the manual "Re-analyze" button. Show "Analyzing..." until ready.
+   - Score is per resume and independent of any job.
+
+3. COVER LETTER
+   - Manual: user clicks the button, a letter is generated and cached per
+     (user, job). Regenerate only on request.
+   - AI apply: during field detection, if a field is a cover letter or
+     motivation field, call generateCoverLetter, fill it, and save it with
+     source 'ai_apply'. If no such field exists, do NOT generate anything.
+   - The same letter is shown later on the application status page.
+
+4. TRACKER
+   - A successful AI apply sets tracker_stage = 'submitted' automatically.
+   - Manual apply: user can add the job to the board via a button
+     ("I applied manually") and it starts at 'submitted'.
+   - The user moves cards by drag and drop; every change is saved with
+     optimistic UI.
+   - "Prep Interview" appears on cards in 'interview' and opens the Mock
+     Interview setup with that job pre-selected.
+
+5. MOCK INTERVIEW
+   - Uses: resume + job description + missing_keywords from job_match_scores
+     for that job (if no score exists, compute it first or continue without).
+   - Questions are generated once at session start; ideal answers stay on the
+     server until the answer is submitted.
+   - A session cannot be restarted midway; unfinished sessions can be resumed.
+
+6. CREDITS AND LIMITS
+   - Apply credits stay exactly as they are today.
+   - Mock interview: separate per-plan session limit (free 3, pro more,
+     unlimited unlimited), checked server-side.
+   - Match, ATS and cover letter generation do not consume apply credits, but
+     all AI routes have per-user rate limiting to protect the free Gemini
+     quota.
+
+7. FAILURE BEHAVIOR (every feature)
+   - AI error or 429: retry once with backoff, then show a friendly message
+     with a Retry button. The rest of the page keeps working.
+   - Match fallback: stage-1 keyword score marked "estimated".
+   - Cover letter failure in AI apply: continue the apply flow as it works
+     today.
+   - ATS failure: never blocks resume upload.

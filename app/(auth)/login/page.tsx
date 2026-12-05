@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Mail, Lock } from "lucide-react";
+import { Mail, Lock, CheckCircle2 } from "lucide-react";
 import { signIn } from "@/features/auth/actions";
 import { AuthInput } from "@/components/auth/AuthInput";
 import { AuthButton } from "@/components/auth/AuthButton";
@@ -17,6 +17,7 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const next = searchParams.get("next") ?? "/dashboard";
   const oauthError = searchParams.get("error") === "oauth_failed";
+  const resetSuccess = searchParams.get("message") === "password_reset_success";
 
   const [error, setError] = useState<string | null>(
     oauthError ? "Google sign-in failed. Please try again." : null
@@ -31,6 +32,10 @@ function LoginForm() {
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+    // Remove error from URL if present
+    if (searchParams.has("error")) {
+      router.replace("/login");
+    }
     const formData = new FormData(e.currentTarget);
     formData.append("next", next);
 
@@ -50,20 +55,37 @@ function LoginForm() {
     <div className="w-full space-y-8">
       {/* Title block */}
       <div className="space-y-2">
-        <h1 className="text-[32px] font-semibold text-[#111827] tracking-tight">
+        <h1 className="text-[32px] font-semibold text-foreground tracking-tight">
           Welcome back
         </h1>
-        <p className="text-[#6B7280] text-[15px] font-medium opacity-80">
-          Your next opportunity is waiting. Let's get to it.
+        <p className="text-muted-foreground text-[15px] font-medium opacity-80">
+          Your next opportunity is waiting. Let&apos;s get to it.
         </p>
       </div>
+
+      {resetSuccess && (
+        <div className="flex items-center gap-2.5 p-3.5 text-[14px] font-medium rounded-xl bg-accent-soft border border-accent-border text-accent-text animate-in fade-in">
+          <CheckCircle2 size={18} className="shrink-0" />
+          <span>Password reset successfully! Please sign in with your new password.</span>
+        </div>
+      )}
 
       <FormErrorBanner message={error} />
 
       <div className="space-y-6">
         <GoogleButton
           next={next}
-          onError={(msg) => setError(msg || "Google sign-in failed. Please try again.")}
+          onError={(msg) => {
+            if (msg === "") {
+              setError(null);
+              // Remove error from URL if present when starting a new attempt
+              if (searchParams.has("error")) {
+                router.replace("/login");
+              }
+            } else {
+              setError(msg || "Google sign-in failed. Please try again.");
+            }
+          }}
         />
 
         <Divider>or continue with email</Divider>
@@ -82,10 +104,10 @@ function LoginForm() {
 
           <div className="space-y-2">
             <div className="flex justify-between items-center mb-1">
-              <label className="text-[14px] font-semibold text-[#111827]">Password</label>
+              <label className="text-[14px] font-semibold text-foreground">Password</label>
               <Link
                 href="/forgot-password"
-                className="text-[13px] font-bold text-[#4D7C0F] hover:underline"
+                className="text-[13px] font-bold text-accent-text hover:underline"
               >
                 Forgot password?
               </Link>
@@ -108,9 +130,9 @@ function LoginForm() {
             />
             <label
               htmlFor="remember"
-              className="text-[13px] font-medium text-[#6B7280] cursor-pointer"
+              className="text-[13px] font-medium text-muted-foreground cursor-pointer"
             >
-              Remember me for 30 days
+              Remember me
             </label>
           </div>
 
@@ -120,18 +142,18 @@ function LoginForm() {
         </form>
 
         <div className="space-y-6">
-          <p className="text-[14px] text-[#6B7280] font-medium">
+          <p className="text-[14px] text-muted-foreground font-medium">
             New to JobBuddy?{" "}
             <Link
               href="/signup"
-              className="text-[#4D7C0F] font-bold hover:underline"
+              className="text-accent-text font-bold hover:underline"
             >
               Create account
             </Link>
           </p>
           
           <div className="space-y-4">
-            <p className="text-[12px] text-[#6B7280] opacity-80">
+            <p className="text-[12px] text-muted-foreground opacity-80">
               Your job search, always private and secure.
             </p>
           </div>
@@ -143,7 +165,7 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="h-96 flex items-center justify-center"><div className="w-8 h-8 border-4 border-[#A8F510] border-t-transparent rounded-full animate-spin" /></div>}>
+    <Suspense fallback={<div className="h-96 flex items-center justify-center"><div className="w-8 h-8 border-4 border-accent border-t-transparent rounded-full animate-spin" /></div>}>
       <LoginForm />
     </Suspense>
   );

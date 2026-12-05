@@ -17,6 +17,8 @@ export const metadata = {
     "Track every application your AI agent submits, with live progress, audit events, and missing info resolution.",
 };
 
+// Opt out of static enforcement and allow blocking route for runtime session data
+export const ensureStatic = false;
 export const instant = false;
 
 function toApplicationRows(value: unknown): ApplicationItem[] {
@@ -37,9 +39,7 @@ export default async function ApplicationsPage() {
 
   const { data } = await supabase
     .from("job_applications")
-    .select(
-      "id, job_id, job_title, company, platform, job_url, status, status_message, browserbase_session_id, missing_fields, error, error_code, failed_step, attempt_count, error_log, created_at, updated_at"
-    )
+    .select("*")
     .eq("user_id", user.id)
     .order("created_at", { ascending: false });
 

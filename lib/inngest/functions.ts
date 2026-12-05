@@ -773,6 +773,7 @@ export const applyToJob = inngest.createFunction(
           }, async (phase: CaptchaPhase) => {
             const captchaMessages: Record<CaptchaPhase, string> = {
               detected: "CAPTCHA detected",
+              solving: "Browserbase CAPTCHA solver attempted the challenge",
               solved: "CAPTCHA solved",
               not_solved: "CAPTCHA not solved",
             };
@@ -1487,31 +1488,36 @@ export const detectApplicationFields = inngest.createFunction(
     let activeDetectSessionId: string | null = resumeSessionId ?? null;
     const reportSubStep = makeSubStepReporter(applicationId);
 
-    const deadlineOutcome = await executeWithRunDeadline({
+    const loadResult = await runAutomationStep(
+      step,
+      "load-application",
       applicationId,
-      userId,
-      stepId: "detect-application-fields",
-      deadlineMs: DETECT_RUN_DEADLINE_MS,
-      getSessionId: () => activeDetectSessionId,
-      action: async (remainingMs, isTimedOut) => {
-        const loadResult = await runAutomationStep(
-          step,
-          "load-application",
-          applicationId,
-          () => loadDetectContext(supabase, applicationId, userId, displayAttempt),
-          () => activeDetectSessionId,
-          inngestAttempt
-        );
+      () => loadDetectContext(supabase, applicationId, userId, displayAttempt),
+      () => activeDetectSessionId,
+      inngestAttempt
+    );
 
-        if (!isAutomationConfigured()) {
-          throw new NonRetriableError("Automatic applications are temporarily unavailable.");
-        }
+    if (!isAutomationConfigured()) {
+      throw new NonRetriableError("Automatic applications are temporarily unavailable.");
+    }
 
-        const detectionResult = await runAutomationStep(
-          step,
-          "scan-form-fields",
+    const detectionResult = await runAutomationStep(
+      step,
+      "scan-form-fields",
+      applicationId,
+      async (stepAttempt) => {
+        // Hard deadline lives INSIDE this step.run so the setTimeout is created
+        // and cleared within a single Inngest checkpoint. Placing it outside
+        // (wrapping multiple step.run calls) leaks the timer across checkpoints:
+        // when the function later suspends at step.waitForEvent, the orphaned
+        // timer still fires 15 min later and wrongly marks the run as timeout.
+        return executeWithRunDeadline({
           applicationId,
-          async (stepAttempt) => {
+          userId,
+          stepId: "scan-form-fields",
+          deadlineMs: DETECT_RUN_DEADLINE_MS,
+          getSessionId: () => activeDetectSessionId,
+          action: async (remainingMs, isTimedOut) => {
             try {
               const result = await detectRequiredFields(
                 loadResult.jobUrl,
@@ -1530,7 +1536,21 @@ export const detectApplicationFields = inngest.createFunction(
                     attempt: stepAttempt,
                   });
                 },
-                undefined,
+                async (phase: CaptchaPhase) => {
+                  const captchaMessages: Record<CaptchaPhase, string> = {
+                    detected: "CAPTCHA detected",
+                    solving: "Browserbase CAPTCHA solver attempted the challenge",
+                    solved: "CAPTCHA challenge cleared",
+                    not_solved: "CAPTCHA requires manual completion",
+                  };
+                  await logApplicationEvent(
+                    applicationId,
+                    userId,
+                    `captcha_${phase}`,
+                    captchaMessages[phase],
+                    { stepKey: `detect-captcha-${phase}`, attempt: stepAttempt }
+                  );
+                },
                 cookieBannerReporter(applicationId, userId, stepAttempt),
                 applicationFormReporter(applicationId, userId, stepAttempt),
                 {
@@ -1539,6 +1559,7 @@ export const detectApplicationFields = inngest.createFunction(
                   sessionId: resumeSessionId ?? null,
                   keepSessionOpen: false,
                   keepSessionOpenOnCaptcha: true,
+                  continueOnCurrentPage: Boolean(resumeSessionId),
                   timeoutMs: remainingMs,
                   onSubStep: reportSubStep,
                   jobMeta: loadResult.jobMeta,
@@ -1563,39 +1584,99 @@ export const detectApplicationFields = inngest.createFunction(
               throw err;
             }
           },
-          () => activeDetectSessionId,
-          inngestAttempt
-        );
+        });
+      },
+      () => activeDetectSessionId,
+      inngestAttempt
+    );
 
-        if (detectionResult.captchaPaused) {
-          return {
-            captchaPaused: true as const,
-            sessionId: detectionResult.sessionId,
-            blocker: detectionResult.blocker,
-          };
-        }
-
-        const scanned = detectionResult.result;
-
-        await runAutomationStep(
-          step,
-          "save-platform-schema",
-          applicationId,
-          async () => {
-            const domain = extractDomainFromUrl(scanned.applicationUrl);
-            const shouldBackfillTitle =
-              (!loadResult.jobMeta?.title ||
-                loadResult.jobMeta.title.trim().toLowerCase() === "this role") &&
-              Boolean(scanned.resolvedJobTitle);
-            await updateApplication(applicationId, {
-              canonical_apply_url: scanned.applicationUrl,
-              ...(shouldBackfillTitle
-                ? { job_title: scanned.resolvedJobTitle }
-                : {}),
-            });
-            if (loadResult.platform !== "unsupported") {
-              await savePlatformSchema(supabase, loadResult.platform, domain, scanned.fields);
+    if (detectionResult.captchaPaused) {
+      const resumed = await waitForHumanGateResume({
+        sessionId: detectionResult.sessionId,
+        persistPause: async () => {
+          await updateApplication(applicationId, {
+            status: "missing_info",
+            failure_reason: "captcha",
+            status_message:
+              "Open the live browser to complete the CAPTCHA or sign in. Return here and click Resume to continue on the same page.",
+            missing_fields: [],
+          });
+          await logApplicationEvent(
+            applicationId,
+            userId,
+            "captcha_required",
+            "CAPTCHA or login wall detected; waiting for user completion in Watch Live.",
+            {
+              stepKey: "detect-captcha-pause",
+              attempt: displayAttempt,
+              blocker: detectionResult.blocker,
             }
+          );
+        },
+        waitForResume: async () => {
+          const event = await step.waitForEvent("wait-for-captcha-human", {
+            event: CaptchaResolvedEvent.event,
+            timeout: "10m",
+            match: "data.applicationId",
+          });
+          if (!event) return false;
+          const resolved = CaptchaResolvedEventSchema.safeParse(event.data);
+          return resolved.success && resolved.data.userId === userId;
+        },
+        releaseSession: releaseBrowserbaseSessionById,
+        persistTimeout: async () => {
+          await updateApplication(applicationId, {
+            status: "failed",
+            failure_reason: "captcha",
+            error_code: "CAPTCHA_REQUIRED",
+            status_message:
+              "Verification timed out. Please complete the application manually.",
+          });
+          await refundApplicationCredit(applicationId, userId);
+        },
+        persistResume: () =>
+          updateApplication(applicationId, {
+            status: "scanning",
+            failure_reason: null,
+            status_message: "Resuming scan after verification...",
+          }),
+        resume: (sessionId) =>
+          step.sendEvent("re-emit-detect-after-captcha", {
+            id: `detect-${applicationId}-captcha-${Date.now()}`,
+            name: ApplicationDetectEvent.name,
+            data: ApplicationDetectEventSchema.parse({
+              applicationId,
+              userId,
+              ...(sessionId ? { resumeSessionId: sessionId } : {}),
+            }),
+          }),
+      });
+      return resumed
+        ? { status: "resumed_after_captcha" }
+        : { status: "failed", reason: "captcha_timeout" };
+    }
+
+    const scanned = detectionResult.result;
+
+    await runAutomationStep(
+      step,
+      "save-platform-schema",
+      applicationId,
+      async () => {
+        const domain = extractDomainFromUrl(scanned.applicationUrl);
+        const shouldBackfillTitle =
+          (!loadResult.jobMeta?.title ||
+            loadResult.jobMeta.title.trim().toLowerCase() === "this role") &&
+          Boolean(scanned.resolvedJobTitle);
+        await updateApplication(applicationId, {
+          canonical_apply_url: scanned.applicationUrl,
+          ...(shouldBackfillTitle
+            ? { job_title: scanned.resolvedJobTitle }
+            : {}),
+        });
+        if (loadResult.platform !== "unsupported") {
+          await savePlatformSchema(supabase, loadResult.platform, domain, scanned.fields);
+        }
           },
           () => activeDetectSessionId,
           inngestAttempt
@@ -1700,77 +1781,7 @@ export const detectApplicationFields = inngest.createFunction(
           inngestAttempt
         );
 
-        return { captchaPaused: false as const, comparison: mapped, hasMissing: missing };
-      },
-    });
-
-    if (deadlineOutcome.captchaPaused) {
-      const resumed = await waitForHumanGateResume({
-        sessionId: deadlineOutcome.sessionId,
-        persistPause: async () => {
-          await updateApplication(applicationId, {
-            status: "missing_info",
-            failure_reason: "captcha",
-            status_message:
-              "CAPTCHA or sign-in verification required. Open Watch Live to continue, then click Resume.",
-            missing_fields: [],
-          });
-          await logApplicationEvent(
-            applicationId,
-            userId,
-            "captcha_required",
-            "CAPTCHA or login wall detected; waiting for user completion in Watch Live.",
-            {
-              stepKey: "detect-captcha-pause",
-              attempt: displayAttempt,
-              blocker: deadlineOutcome.blocker,
-            }
-          );
-        },
-        waitForResume: async () => {
-          const event = await step.waitForEvent("wait-for-captcha-human", {
-            event: CaptchaResolvedEvent.event,
-            timeout: "5m",
-            match: "data.applicationId",
-          });
-          if (!event) return false;
-          const resolved = CaptchaResolvedEventSchema.safeParse(event.data);
-          return resolved.success && resolved.data.userId === userId;
-        },
-        releaseSession: releaseBrowserbaseSessionById,
-        persistTimeout: async () => {
-          await updateApplication(applicationId, {
-            status: "failed",
-            failure_reason: "captcha",
-            error_code: "CAPTCHA_REQUIRED",
-            status_message:
-              "Verification timed out. Please complete the application manually.",
-          });
-          await refundApplicationCredit(applicationId, userId);
-        },
-        persistResume: () =>
-          updateApplication(applicationId, {
-            status: "scanning",
-            failure_reason: null,
-            status_message: "Resuming scan after verification...",
-          }),
-        resume: (sessionId) =>
-          step.sendEvent("re-emit-detect-after-captcha", {
-            id: `detect-${applicationId}-captcha-${Date.now()}`,
-            name: ApplicationDetectEvent.name,
-            data: ApplicationDetectEventSchema.parse({
-              applicationId,
-              userId,
-              ...(sessionId ? { resumeSessionId: sessionId } : {}),
-            }),
-          }),
-      });
-      return resumed
-        ? { status: "resumed_after_captcha" }
-        : { status: "failed", reason: "captcha_timeout" };
-    }
-
-    const { comparison, hasMissing } = deadlineOutcome;
+    const hasMissing = mapped.missingFields.length > 0;
 
     if (hasMissing) {
       const completed = await step.waitForEvent("wait-for-user-info", {
@@ -1876,6 +1887,7 @@ export const submitJobApplication = inngest.createFunction(
       userId,
       pass = 0,
       resumeSessionId,
+      resumeAfterSubmit = false,
     } = parsed.data;
     const supabase = createAdminClient();
     const inngestAttempt = typeof rawAttempt === "number" ? rawAttempt : 0;
@@ -1883,27 +1895,29 @@ export const submitJobApplication = inngest.createFunction(
     let activeSubmitSessionId: string | null = resumeSessionId ?? null;
     const reportSubStep = makeSubStepReporter(applicationId);
 
-    const fillOutcome = await executeWithRunDeadline({
+    const ctx = await runAutomationStep(
+      step,
+      "load-submit-context",
       applicationId,
-      userId,
-      stepId: `fill-form-${pass + 1}`,
-      deadlineMs: SUBMIT_RUN_DEADLINE_MS,
-      getSessionId: () => activeSubmitSessionId,
-      action: async (remainingMs, isTimedOut) => {
-        const ctx = await runAutomationStep(
-          step,
-          "load-submit-context",
-          applicationId,
-          () => loadSubmitContext(supabase, applicationId, userId, pass, displayAttempt),
-          () => activeSubmitSessionId,
-          inngestAttempt
-        );
+      () => loadSubmitContext(supabase, applicationId, userId, pass, displayAttempt),
+      () => activeSubmitSessionId,
+      inngestAttempt
+    );
 
-        return runAutomationStep(
-          step,
-          `fill-form-${pass + 1}`,
+    const fillOutcome = await runAutomationStep(
+      step,
+      `fill-form-${pass + 1}`,
+      applicationId,
+      async (stepAttempt) => {
+        // Hard deadline lives INSIDE this step.run so the setTimeout is created
+        // and cleared within a single Inngest checkpoint (see detect fix above).
+        return executeWithRunDeadline({
           applicationId,
-          async (stepAttempt) => {
+          userId,
+          stepId: `fill-form-${pass + 1}`,
+          deadlineMs: SUBMIT_RUN_DEADLINE_MS,
+          getSessionId: () => activeSubmitSessionId,
+          action: async (remainingMs, isTimedOut) => {
             if (!ctx.profile.resume?.storage_path) {
               throw new NonRetriableError("Upload a résumé to your Profile before applying.");
             }
@@ -1951,6 +1965,8 @@ export const submitJobApplication = inngest.createFunction(
                 sessionId: retrySessionId,
                 keepSessionOpen: false,
                 keepSessionOpenOnCaptcha: true,
+                continueOnCurrentPage: Boolean(resumeSessionId),
+                continueAfterSubmit: resumeAfterSubmit,
                 timeoutMs: remainingMs,
                 onSubStep: reportSubStep,
                 onSessionCreated: async (sessionId) => {
@@ -1973,6 +1989,21 @@ export const submitJobApplication = inngest.createFunction(
                 },
                 onCookieBanner: cookieBannerReporter(applicationId, userId, stepAttempt),
                 onApplicationForm: applicationFormReporter(applicationId, userId, stepAttempt),
+                onCaptchaEvent: async (phase) => {
+                  const captchaMessages: Record<CaptchaPhase, string> = {
+                    detected: "CAPTCHA detected",
+                    solving: "Browserbase CAPTCHA solver attempted the challenge",
+                    solved: "CAPTCHA challenge cleared",
+                    not_solved: "CAPTCHA requires manual completion",
+                  };
+                  await logApplicationEvent(
+                    applicationId,
+                    userId,
+                    `captcha_${phase}`,
+                    captchaMessages[phase],
+                    { stepKey: `submit-captcha-${phase}`, attempt: stepAttempt }
+                  );
+                },
                 verifiedFieldKeys,
                 onFieldFilled: async (fieldKey, succeeded) => {
                   localFilledFields[fieldKey] = succeeded;
@@ -1988,16 +2019,17 @@ export const submitJobApplication = inngest.createFunction(
                   captchaPaused: true as const,
                   sessionId: activeSubmitSessionId,
                   blocker: error.blocker,
+                  resumeAfterSubmit: error.afterSubmit,
                 };
               }
               throw error;
             }
           },
-          () => activeSubmitSessionId,
-          inngestAttempt
-        );
+        });
       },
-    });
+      () => activeSubmitSessionId,
+      inngestAttempt
+    );
 
     if (fillOutcome.captchaPaused) {
       const resumed = await waitForHumanGateResume({
@@ -2007,7 +2039,7 @@ export const submitJobApplication = inngest.createFunction(
             status: "missing_info",
             failure_reason: "captcha",
             status_message:
-              "CAPTCHA or sign-in verification required. Open Watch Live to continue, then click Resume.",
+              "Open the live browser to complete the CAPTCHA or sign in. Return here and click Resume to continue on the same page.",
             missing_fields: [],
           });
           await logApplicationEvent(
@@ -2025,7 +2057,7 @@ export const submitJobApplication = inngest.createFunction(
         waitForResume: async () => {
           const event = await step.waitForEvent("wait-for-captcha-human", {
             event: CaptchaResolvedEvent.event,
-            timeout: "5m",
+            timeout: "10m",
             match: "data.applicationId",
           });
           if (!event) return false;
@@ -2058,6 +2090,7 @@ export const submitJobApplication = inngest.createFunction(
               userId,
               pass,
               ...(sessionId ? { resumeSessionId: sessionId } : {}),
+              ...(fillOutcome.resumeAfterSubmit ? { resumeAfterSubmit: true } : {}),
             }),
           });
         },

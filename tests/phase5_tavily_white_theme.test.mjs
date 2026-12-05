@@ -2,7 +2,7 @@
  * @file tests/phase5_tavily_white_theme.test.mjs
  * Validation suite for:
  * 1. Tavily Search API client and removal of Brave
- * 2. Pure white dashboard theme & styling tokens
+ * 2. Token-based dashboard theming (light + dark from a single source of truth)
  * 3. Plain text Sign Out button (Image 2 alignment)
  * 4. 6-hour cache TTL logic
  */
@@ -48,7 +48,7 @@ describe("Tavily Search API & Brave Removal Validation", () => {
   });
 });
 
-describe("Clean White Theme & Image 2 Compliance", () => {
+describe("Token-Based Theming & Image 2 Compliance", () => {
   it("verifies header sign-out button is plain text style", () => {
     const headerPath = path.resolve(process.cwd(), "components/dashboard/dashboard-header.tsx");
     const content = fs.readFileSync(headerPath, "utf-8");
@@ -59,38 +59,50 @@ describe("Clean White Theme & Image 2 Compliance", () => {
     assert.equal(content.includes('border-red-300'), false, "Must not have red border");
   });
 
-  it("verifies app-sidebar is pure white with no dark background classes", () => {
+  it("verifies app-sidebar uses sidebar tokens and no light-only hardcoded colors", () => {
     const sidebarPath = path.resolve(process.cwd(), "components/dashboard/app-sidebar.tsx");
     const content = fs.readFileSync(sidebarPath, "utf-8");
-    assert.ok(content.includes('bg-white text-zinc-900'), "Sidebar must have bg-white text-zinc-900");
-    assert.equal(content.includes('dark:bg-zinc-950'), false, "Sidebar must not have dark:bg-zinc-950");
+    assert.ok(content.includes('bg-sidebar'), "Sidebar must use the bg-sidebar token");
+    assert.ok(
+      content.includes('text-sidebar-foreground'),
+      "Sidebar must use the text-sidebar-foreground token"
+    );
+    assert.equal(content.includes('bg-white'), false, "Sidebar must not hardcode bg-white");
+    assert.equal(content.includes('text-zinc-900'), false, "Sidebar must not hardcode text-zinc-900");
+    assert.equal(content.includes('dark:bg-zinc-950'), false, "Sidebar must not have bespoke dark: overrides");
   });
 
-  it("verifies welcome banner is pure white card with subtle styling", () => {
+  it("verifies welcome banner uses the card token surface", () => {
     const bannerPath = path.resolve(process.cwd(), "components/jobs/welcome-banner.tsx");
     const content = fs.readFileSync(bannerPath, "utf-8");
-    assert.ok(content.includes('bg-white'), "Welcome banner must have bg-white");
-    assert.equal(content.includes('rgba(24,24,27,0.85)'), false, "Welcome banner must not have dark gradient");
+    assert.ok(content.includes('bg-card'), "Welcome banner must use the bg-card token");
+    assert.equal(content.includes('bg-white'), false, "Welcome banner must not hardcode bg-white");
+    assert.equal(content.includes('rgba(24,24,27,0.85)'), false, "Welcome banner must not have a bespoke dark gradient");
   });
 
-  it("verifies platform selector cards have white backgrounds", () => {
+  it("verifies platform selector cards use surface + accent tokens", () => {
     const selectorPath = path.resolve(process.cwd(), "components/jobs/platform-selector.tsx");
     const content = fs.readFileSync(selectorPath, "utf-8");
-    assert.ok(content.includes('bg-white'), "Platform cards must be bg-white");
-    assert.equal(content.includes('rgba(255,255,255,0.025)'), false, "Platform cards must not have dark tint");
+    assert.ok(content.includes('bg-card'), "Platform cards must use the bg-card token");
+    assert.ok(content.includes('bg-accent-soft'), "Selected platform card must use bg-accent-soft");
+    assert.ok(content.includes('border-accent-border'), "Selected platform card must use border-accent-border");
+    assert.equal(content.includes('bg-white'), false, "Platform cards must not hardcode bg-white");
+    assert.equal(content.includes('rgba(255,255,255,0.025)'), false, "Platform cards must not have a bespoke dark tint");
   });
 
-  it("verifies job cards have clean white background", () => {
+  it("verifies job cards use surface + border tokens", () => {
     const cardPath = path.resolve(process.cwd(), "components/jobs/job-row.tsx");
     const content = fs.readFileSync(cardPath, "utf-8");
-    assert.ok(content.includes('bg-white border border-zinc-200'), "Job rows must have bg-white border border-zinc-200");
-    assert.equal(content.includes('rgba(255,255,255,0.035)'), false, "Job rows must not have dark background");
+    assert.ok(content.includes('bg-card border border-border'), "Job rows must use bg-card border border-border");
+    assert.equal(content.includes('bg-white border border-zinc-200'), false, "Job rows must not hardcode the white/zinc theme");
+    assert.equal(content.includes('rgba(255,255,255,0.035)'), false, "Job rows must not have a bespoke dark background");
   });
 
-  it("verifies profile completeness widget has white background and green ring", () => {
+  it("verifies profile completeness widget uses card tokens and keeps the SVG ring", () => {
     const sidebarWidgetPath = path.resolve(process.cwd(), "components/jobs/jobs-sidebar.tsx");
     const content = fs.readFileSync(sidebarWidgetPath, "utf-8");
-    assert.ok(content.includes('bg-white border border-zinc-200'), "Sidebar widget must have bg-white border border-zinc-200");
+    assert.ok(content.includes('bg-card border border-border'), "Sidebar widget must use bg-card border border-border");
     assert.ok(content.includes('circumference'), "Must retain SVG ring calculation");
+    assert.equal(content.includes('--accent-lime'), false, "Must not reference the undefined --accent-lime token");
   });
 });

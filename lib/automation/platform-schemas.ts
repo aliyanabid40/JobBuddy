@@ -11,7 +11,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { DetectedField, PlatformSchema } from "../automation-types";
+import type { DetectedField, PlatformSchema } from "../automation-types.ts";
 
 /** Extract normalized domain or hostname from an application URL. */
 export function extractDomainFromUrl(url: string): string {

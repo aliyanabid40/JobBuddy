@@ -1,4 +1,4 @@
-import type { FieldType, SemanticCategory } from "../automation-types";
+import type { FieldType, SemanticCategory } from "../automation-types.ts";
 
 export function isDryRun(): boolean {
   return process.env.AI_APPLY_DRY_RUN?.trim().toLowerCase() === "true";
@@ -18,6 +18,11 @@ export function inferSemanticCategory(
   if (type === "email" || /email/i.test(norm)) return "email";
   if (type === "tel" || /phone|mobile|cell/i.test(norm)) return "phone";
   if (/location|city|address|current\s*city/i.test(norm)) return "location";
+  // A bare "Country" / "Country of residence" field is the applicant's own
+  // country, which the profile already holds. Only these exact shapes qualify:
+  // "country of citizenship"/"country of birth" are separate facts and must
+  // stay unanswered rather than inherit the residence country.
+  if (/^\s*country(?:\s+of\s+residence)?\s*[*:._-]*\s*$/i.test(norm)) return "location";
   if (/linkedin/i.test(norm)) return "linkedin";
   if (/github/i.test(norm)) return "github";
   if (/portfolio|website|personal\s*site|blog/i.test(norm)) return "portfolio";

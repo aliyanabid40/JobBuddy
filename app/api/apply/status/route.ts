@@ -52,7 +52,7 @@ export async function GET(request: Request) {
     // rows, we want the newest active one.
     const { data: row, error: queryError } = await supabase
       .from("job_applications")
-      .select("id, status, status_message, job_url, missing_fields, error")
+      .select("*")
       .eq("user_id", user.id)
       .eq("job_id", jobId)
       .not("status", "in", `(${INACTIVE_STATUSES.map((s) => `"${s}"`).join(",")})`)
@@ -92,6 +92,15 @@ export async function GET(request: Request) {
       job_url: row.job_url ?? null,
       missing_fields: row.missing_fields ?? [],
       error: row.error ?? null,
+      error_code: row.error_code ?? null,
+      failure_reason: row.failure_reason ?? null,
+      failed_step: row.failed_step ?? null,
+      attempt_count: row.attempt_count ?? null,
+      error_log: row.error_log ?? null,
+      browserbase_session_id: row.browserbase_session_id ?? null,
+      browserbase_session_url: row.browserbase_session_url ?? null,
+      created_at: row.created_at ?? null,
+      updated_at: row.updated_at ?? null,
       captchaCooldown,
     });
   } catch (error) {

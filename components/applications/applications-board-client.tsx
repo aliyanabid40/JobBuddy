@@ -5,7 +5,7 @@
  * Redesigned Application Status Board (Phase 6, Part 6).
  */
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -14,25 +14,31 @@ import {
   AlertCircle,
   CheckCircle2,
   XCircle,
-  Search,
+  Ban,
   ExternalLink,
   Clock,
   RotateCcw,
   Eye,
+  Filter,
+  ArrowUpDown,
+  Check,
+  Loader2,
+  RefreshCw,
+  Trash2,
+  LayoutList,
+  Columns3,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { CompanyLogo } from "@/components/jobs/company-logo";
 import { ApplicationDetailsDrawer } from "./application-details-drawer";
 import { MissingInfoDialog } from "./missing-info-dialog";
+import { TrackerBoard } from "./tracker-board";
 import { ApplyDialog } from "@/components/jobs/apply-dialog";
+import { BrowserbaseSessionActions } from "./browserbase-session-actions";
 import { STATUS_META, type ApplicationStatus } from "@/lib/applications/stateMachine";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "@/components/ui/toast";
 import type { FieldMapping } from "@/lib/automation-types";
-import { BrowserbaseSessionActions } from "./browserbase-session-actions";
-import { SmartText } from "@/components/ui/smart-text";
-import { shortenJobTitle } from "@/lib/text/smartText";
 
 export interface ApplicationItem {
   id: string;
@@ -47,17 +53,13 @@ export interface ApplicationItem {
   browserbase_session_url?: string | null;
   missing_fields?: FieldMapping[] | null;
   error?: string | null;
-  error_code?: string | null;
-  failed_step?: string | null;
-  attempt_count?: number | null;
-  error_log?: string | null;
   created_at: string;
   updated_at: string;
 }
 
 interface ApplicationsBoardClientProps {
   initialApplications: ApplicationItem[];
-  userId: string;
+  userId?: string;
 }
 
 type FilterTab = "all" | "in_progress" | "missing_info" | "submitted" | "failed" | "cancelled";
@@ -82,36 +84,23 @@ function formatRelativeTime(isoString: string): string {
   return `${days}d ago`;
 }
 
-function isActiveStatus(status: string): boolean {
-  return ["queued", "scanning", "detecting_fields", "ready_to_fill", "ready", "in_progress"].includes(status);
-}
-
-interface ApplicationGroup {
-  latest: ApplicationItem;
-  earlier: ApplicationItem[];
-}
-
 export function ApplicationsBoardClient({
   initialApplications,
-  userId,
 }: ApplicationsBoardClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
   const [applications, setApplications] = useState<ApplicationItem[]>(initialApplications);
-  const [selectedAppForDrawer, setSelectedAppForDrawer] = useState<ApplicationItem | null>(() => {
-    const selectedId = searchParams.get("application");
-    return initialApplications.find((item) => item.id === selectedId) ?? null;
-  });
+  const [selectedAppForDrawer, setSelectedAppForDrawer] = useState<ApplicationItem | null>(null);
   const [selectedAppForMissing, setSelectedAppForMissing] = useState<ApplicationItem | null>(null);
+  const [retryJobId, setRetryJobId] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [platformFilter, setPlatformFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "status">("newest");
   const [lastUpdatedTime, setLastUpdatedTime] = useState<string>("just now");
-  const [realtimeUnavailable, setRealtimeUnavailable] = useState(false);
-  const missingInfoToastIds = React.useRef(new Set<string>());
-  const hasActiveApplications = applications.some((application) => isActiveStatus(application.status));
+  const [isRefreshing, startRefreshTransition] = useTransition();
+  const [viewMode, setViewMode] = useState<"list" | "board">("list");
 
   // Active filter tab synced with ?status= in URL
   const rawStatus = searchParams.get("status") || "all";
@@ -131,46 +120,29 @@ export function ApplicationsBoardClient({
     router.push(`/dashboard/applications?${params.toString()}`);
   };
 
-  const fetchAll = useCallback(async () => {
-      const supabase = createClient();
+  // ── Supabase Realtime Subscription ─────────────────────────────────────────
+  useEffect(() => {
+    const supabase = createClient();
+
+    const fetchAll = async () => {
       const { data } = await supabase
         .from("job_applications")
         .select("*")
-        .eq("user_id", userId)
         .order("created_at", { ascending: false });
 
       if (data) {
-        const rows = data as ApplicationItem[];
-        setApplications(rows);
-        setSelectedAppForDrawer((selected) =>
-          selected ? rows.find((row) => row.id === selected.id) ?? null : null
-        );
+        setApplications(data as ApplicationItem[]);
         setLastUpdatedTime("just now");
       }
-  }, [userId]);
+    };
 
-  // One user-scoped channel handles both application state and timeline events.
-  useEffect(() => {
-    const supabase = createClient();
     const channel = supabase
-      .channel(`applications-board-${userId}`)
+      .channel("applications_board_channel")
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "job_applications", filter: `user_id=eq.${userId}` },
-        (payload: unknown) => {
-          const change = payload as {
-            eventType?: string;
-            new?: ApplicationItem;
-            old?: { id?: string; status?: string };
-          };
-          const row = change.new;
-          if (change.eventType === "DELETE" && change.old?.id) {
-            const deletedId = change.old.id;
-            setApplications((prev) => prev.filter((application) => application.id !== deletedId));
-            setSelectedAppForDrawer((selected) => selected?.id === deletedId ? null : selected);
-            setSelectedAppForMissing((selected) => selected?.id === deletedId ? null : selected);
-            return;
-          }
+        { event: "*", schema: "public", table: "job_applications" },
+        (payload: { new: unknown }) => {
+          const row = payload.new as ApplicationItem;
           if (row?.id) {
             setApplications((prev) => {
               const exists = prev.some((a) => a.id === row.id);
@@ -179,63 +151,19 @@ export function ApplicationsBoardClient({
               }
               return [row, ...prev];
             });
-            setSelectedAppForDrawer((selected) =>
-              selected?.id === row.id ? { ...selected, ...row } : selected
-            );
-            if (
-              row.status === "missing_info" &&
-              change.old?.status !== "missing_info" &&
-              !missingInfoToastIds.current.has(row.id)
-            ) {
-              missingInfoToastIds.current.add(row.id);
-              toast.add({
-                type: "warning",
-                title: "Application needs your information",
-                description: row.status_message || "Complete the missing answers to continue.",
-                timeout: 10000,
-                actionProps: {
-                  children: "Fill Missing Data",
-                  onClick: () => setSelectedAppForMissing(row),
-                },
-              });
-            }
             setLastUpdatedTime("just now");
           }
         }
       )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "application_events", filter: `user_id=eq.${userId}` },
-        (payload: unknown) => {
-          const change = payload as { new?: { application_id?: string } };
-          if (change.new?.application_id) {
-            window.dispatchEvent(new CustomEvent("application-event-updated", {
-              detail: { applicationId: change.new.application_id },
-            }));
-          }
-          setLastUpdatedTime("just now");
-        }
-      )
-      .subscribe((status: string) => setRealtimeUnavailable(status !== "SUBSCRIBED"));
+      .subscribe();
+
+    const interval = setInterval(fetchAll, 6000);
 
     return () => {
-      void supabase.removeChannel(channel);
+      clearInterval(interval);
+      supabase.removeChannel(channel);
     };
-  }, [userId]);
-
-  useEffect(() => {
-    if (!realtimeUnavailable || !hasActiveApplications) return;
-    const pollIfVisible = () => {
-      if (document.visibilityState === "visible") void fetchAll();
-    };
-    pollIfVisible();
-    const interval = window.setInterval(pollIfVisible, 8000);
-    document.addEventListener("visibilitychange", pollIfVisible);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", pollIfVisible);
-    };
-  }, [fetchAll, hasActiveApplications, realtimeUnavailable]);
+  }, []);
 
   // ── Cancel Application Handler ─────────────────────────────────────────────
   const handleCancelApplication = async (appId: string) => {
@@ -269,45 +197,49 @@ export function ApplicationsBoardClient({
     }
   };
 
-  const groupedApplications = useMemo(() => {
-    const jobs = new Map<string, ApplicationItem[]>();
-    for (const application of applications) {
-      const key = application.job_id || application.id;
-      const rows = jobs.get(key) ?? [];
-      rows.push(application);
-      jobs.set(key, rows);
+  // ── Delete Application Handler ─────────────────────────────────────────────
+  const [deletingAppId, setDeletingAppId] = useState<string | null>(null);
+
+  const handleDeleteApplication = async (appId: string) => {
+    if (!window.confirm("Are you sure you want to delete this job application? This action cannot be undone.")) {
+      return;
     }
-    return Array.from(jobs.values()).map((rows): ApplicationGroup => {
-      rows.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-      return { latest: rows[0], earlier: rows.slice(1) };
-    }).sort((a, b) =>
-      new Date(b.latest.created_at).getTime() - new Date(a.latest.created_at).getTime()
-    );
-  }, [applications]);
-
-  // Wall-clock tick for time-windowed filters. Held in state (never read
-  // during render) so the component and its memos stay pure.
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    const tick = window.setInterval(() => setNowMs(Date.now()), 60_000);
-    return () => window.clearInterval(tick);
-  }, []);
-
-  // Jobs where a recent CAPTCHA failure pauses auto-retry (per user + job).
-  const captchaCooldownJobIds = useMemo(() => {
-    const cutoff = nowMs - 30 * 60 * 1000;
-    const ids = new Set<string>();
-    for (const application of applications) {
-      if (
-        application.error_code === "CAPTCHA_REQUIRED" &&
-        new Date(application.updated_at).getTime() >= cutoff
-      ) {
-        ids.add(application.job_id);
+    setDeletingAppId(appId);
+    try {
+      const res = await fetch(`/api/applications/${appId}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setApplications((prev) => prev.filter((a) => a.id !== appId));
+        if (selectedAppForDrawer?.id === appId) {
+          setSelectedAppForDrawer(null);
+        }
+        if (selectedAppForMissing?.id === appId) {
+          setSelectedAppForMissing(null);
+        }
+        toast.add({
+          type: "success",
+          title: "Application deleted",
+          description: "The application was removed from your dashboard.",
+        });
+      } else {
+        toast.add({
+          type: "error",
+          title: "Delete failed",
+          description: data?.error || "Could not delete the application.",
+        });
       }
+    } catch {
+      toast.add({
+        type: "error",
+        title: "Network error",
+        description: "Failed to delete application. Please check your connection.",
+      });
+    } finally {
+      setDeletingAppId(null);
     }
-    return ids;
-  }, [applications, nowMs]);
+  };
 
   // ── Counts for 5 Summary Cards ─────────────────────────────────────────────
   const counts = useMemo(() => {
@@ -316,7 +248,7 @@ export function ApplicationsBoardClient({
     let submitted = 0;
     let failed = 0;
 
-    for (const { latest: a } of groupedApplications) {
+    for (const a of applications) {
       if (
         [
           "queued",
@@ -338,18 +270,18 @@ export function ApplicationsBoardClient({
     }
 
     return {
-      total: groupedApplications.length,
+      total: applications.length,
       inProgress,
       needsInfo,
       submitted,
       failed,
     };
-  }, [groupedApplications]);
+  }, [applications]);
 
   // ── Filtered & Sorted Applications ─────────────────────────────────────────
   const filteredApplications = useMemo(() => {
-    return groupedApplications
-      .filter(({ latest: app }) => {
+    return applications
+      .filter((app) => {
         // Tab filter
         if (activeTab === "in_progress") {
           if (
@@ -389,9 +321,7 @@ export function ApplicationsBoardClient({
 
         return true;
       })
-      .sort((groupA, groupB) => {
-        const a = groupA.latest;
-        const b = groupB.latest;
+      .sort((a, b) => {
         if (sortBy === "newest") {
           return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
         } else if (sortBy === "oldest") {
@@ -401,10 +331,10 @@ export function ApplicationsBoardClient({
         }
         return 0;
       });
-  }, [groupedApplications, activeTab, platformFilter, searchQuery, sortBy]);
+  }, [applications, activeTab, platformFilter, searchQuery, sortBy]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-16">
+    <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 pb-16 space-y-6">
       {/* 1. Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -416,7 +346,43 @@ export function ApplicationsBoardClient({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {/* View Switcher: List (default) | Board */}
+          <div
+            role="tablist"
+            aria-label="Application view switcher"
+            className="inline-flex items-center rounded-xl border border-border bg-muted p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "list"}
+              onClick={() => setViewMode("list")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                viewMode === "list"
+                  ? "bg-card text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <LayoutList className="w-3.5 h-3.5" />
+              <span>List</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "board"}
+              onClick={() => setViewMode("board")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                viewMode === "board"
+                  ? "bg-card text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Columns3 className="w-3.5 h-3.5" />
+              <span>Board</span>
+            </button>
+          </div>
+
           <span className="text-[11px] text-muted-foreground flex items-center gap-1.5">
             <span className="size-1.5 rounded-full bg-accent animate-pulse" />
             <span>Updated {lastUpdatedTime}</span>
@@ -437,11 +403,10 @@ export function ApplicationsBoardClient({
         <button
           type="button"
           onClick={() => setTab("all")}
-          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${
-            activeTab === "all"
-              ? "border-accent-border bg-accent-soft ring-1 ring-accent"
-              : "surface-card hover:bg-muted/40"
-          }`}
+          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${activeTab === "all"
+            ? "border-accent-border bg-accent-soft ring-1 ring-accent"
+            : "border-border bg-card hover:bg-muted/40"
+            }`}
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -461,11 +426,10 @@ export function ApplicationsBoardClient({
         <button
           type="button"
           onClick={() => setTab("in_progress")}
-          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${
-            activeTab === "in_progress"
-              ? "border-accent-border bg-accent-soft ring-1 ring-accent"
-              : "surface-card hover:bg-muted/40"
-          }`}
+          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${activeTab === "in_progress"
+            ? "border-accent-border bg-accent-soft ring-1 ring-accent"
+            : "border-border bg-card hover:bg-muted/40"
+            }`}
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-accent-text uppercase tracking-wider">
@@ -485,17 +449,16 @@ export function ApplicationsBoardClient({
         <button
           type="button"
           onClick={() => setTab("missing_info")}
-          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${
-            activeTab === "missing_info"
-              ? "border-warning-border bg-warning-soft ring-1 ring-warning"
-              : "surface-card hover:bg-muted/40"
-          }`}
+          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${activeTab === "missing_info"
+            ? "border-amber-500/50 bg-amber-500/10 ring-1 ring-amber-500"
+            : "border-border bg-card hover:bg-muted/40"
+            }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-warning uppercase tracking-wider">
+            <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
               Needs info
             </span>
-            <div className="p-2 rounded-xl bg-warning-soft text-warning">
+            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
               <AlertCircle className="w-4 h-4" />
             </div>
           </div>
@@ -509,17 +472,16 @@ export function ApplicationsBoardClient({
         <button
           type="button"
           onClick={() => setTab("submitted")}
-          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${
-            activeTab === "submitted"
-              ? "border-accent-border bg-accent-soft ring-1 ring-accent"
-              : "surface-card hover:bg-muted/40"
-          }`}
+          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${activeTab === "submitted"
+            ? "border-lime-500/50 bg-lime-500/10 ring-1 ring-lime-500"
+            : "border-border bg-card hover:bg-muted/40"
+            }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-accent-text uppercase tracking-wider">
+            <span className="text-xs font-semibold text-lime-600 dark:text-lime-400 uppercase tracking-wider">
               Submitted
             </span>
-            <div className="p-2 rounded-xl bg-accent-soft text-accent-text">
+            <div className="p-2 rounded-xl bg-lime-500/10 text-lime-600 dark:text-lime-400">
               <CheckCircle2 className="w-4 h-4" />
             </div>
           </div>
@@ -533,11 +495,10 @@ export function ApplicationsBoardClient({
         <button
           type="button"
           onClick={() => setTab("failed")}
-          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${
-            activeTab === "failed"
-              ? "border-destructive/50 bg-destructive/10 ring-1 ring-destructive"
-              : "surface-card hover:bg-muted/40"
-          }`}
+          className={`col-span-2 md:col-span-1 p-5 rounded-2xl border text-left transition-all cursor-pointer ${activeTab === "failed"
+            ? "border-destructive/50 bg-destructive/10 ring-1 ring-destructive"
+            : "border-border bg-card hover:bg-muted/40"
+            }`}
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-destructive uppercase tracking-wider">
@@ -554,74 +515,10 @@ export function ApplicationsBoardClient({
         </button>
       </div>
 
-      {/* 3. Toolbar (Tabs, Search, Platform, Sort) */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
-        {/* Top row: Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar border-b border-border/60">
-          {FILTER_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setTab(tab.id)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all shrink-0 cursor-pointer ${
-                activeTab === tab.id
-                  ? "bg-accent text-accent-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Bottom row: Search + Selectors */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
-          {/* Search Input */}
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by company or role title..."
-              className="pl-9 h-9 text-xs rounded-xl border-border bg-muted/40 focus:bg-card"
-            />
-          </div>
-
-          {/* Platform and Sort selectors */}
-          <div className="flex items-center gap-2">
-            {/* Platform Dropdown */}
-            <select
-              value={platformFilter}
-              onChange={(e) => setPlatformFilter(e.target.value)}
-              className="h-9 rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-accent cursor-pointer"
-            >
-              <option value="all">All platforms</option>
-              <option value="greenhouse">Greenhouse</option>
-              <option value="lever">Lever</option>
-              <option value="workable">Workable</option>
-              <option value="wellfound">Wellfound</option>
-            </select>
-
-            {/* Sort Dropdown */}
-            <select
-              value={sortBy}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === "newest" || value === "oldest" || value === "status") {
-                  setSortBy(value);
-                }
-              }}
-              className="h-9 rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-accent cursor-pointer"
-            >
-              <option value="newest">Newest first</option>
-              <option value="oldest">Oldest first</option>
-              <option value="status">By status</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* 4. List of Application Cards */}
+      {/* 4. Board View (new) OR List View (existing, default) */}
+      {viewMode === "board" ? (
+        <TrackerBoard />
+      ) : (
       <div className="space-y-3.5">
         {filteredApplications.length === 0 ? (
           /* Empty State */
@@ -647,12 +544,20 @@ export function ApplicationsBoardClient({
             </Link>
           </div>
         ) : (
-          filteredApplications.map(({ latest: app, earlier }) => {
+          filteredApplications.map((app) => {
             const statusKey = app.status as ApplicationStatus;
             const meta = STATUS_META[statusKey] ?? STATUS_META.queued;
+            const isInFlight = [
+              "queued",
+              "scanning",
+              "detecting_fields",
+              "ready_to_fill",
+              "ready",
+              "in_progress",
+            ].includes(app.status);
+
             const isNeedsInfo = app.status === "missing_info";
             const isFailed = app.status === "failed";
-            const captchaCooldown = captchaCooldownJobIds.has(app.job_id);
             const isCancellable =
               app.status === "queued" ||
               app.status === "scanning" ||
@@ -661,22 +566,22 @@ export function ApplicationsBoardClient({
             return (
               <div
                 key={app.id}
-                className="group box-border flex w-full min-w-0 flex-col justify-between gap-4 rounded-2xl p-5 surface-card hover-card md:flex-row md:items-center"
+                className="group rounded-2xl border border-border bg-card p-5 transition-all hover:border-accent-border hover:shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4"
               >
                 {/* Left zone: Logo, Role, Company, Badges */}
-                <div className="flex min-w-0 flex-1 items-start gap-4">
+                <div className="flex items-start gap-4 flex-1 min-w-0">
                   <CompanyLogo
                     company={app.company || "Company"}
                     className="size-12 shrink-0 rounded-xl"
                   />
 
-                  <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex-1 min-w-0 space-y-1.5">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3
-                        className="min-w-0 text-sm font-bold text-foreground"
+                        className="text-sm font-bold text-foreground truncate max-w-md"
                         title={app.job_title || "Untitled Role"}
                       >
-                        <SmartText text={shortenJobTitle(app.job_title || "Untitled Role", app.company ?? undefined)} lines={2} className="block" />
+                        {app.job_title || "Untitled Role"}
                       </h3>
 
                       <span className="text-[11px] px-2 py-0.5 rounded-full border border-border bg-muted capitalize text-muted-foreground">
@@ -684,31 +589,27 @@ export function ApplicationsBoardClient({
                       </span>
 
                       {/* Status Chip */}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedAppForDrawer(app)}
-                        aria-label={`View ${meta.label} application details for ${app.job_title || "this job"}`}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${meta.chipClassName} cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${meta.chipClassName}`}
                       >
                         <span className={`size-1.5 rounded-full ${meta.dotClassName}`} />
                         <span>{meta.label}</span>
-                      </button>
+                      </span>
                     </div>
 
-                    <p className="min-w-0 text-xs text-muted-foreground font-medium">
-                      <SmartText text={app.company || "Company"} lines={1} className="block" />
+                    <p className="text-xs text-muted-foreground font-medium">
+                      {app.company || "Company"}
                     </p>
 
                     {/* Status message or error banner */}
                     {app.status_message && (
                       <p
-                        className={`flex min-w-0 items-start gap-1.5 pt-0.5 text-xs font-medium ${
-                          isFailed
-                            ? "text-destructive"
-                            : isNeedsInfo
-                      ? "text-warning"
+                        className={`text-xs flex items-center gap-1.5 font-medium pt-0.5 ${isFailed
+                          ? "text-destructive"
+                          : isNeedsInfo
+                            ? "text-amber-600 dark:text-amber-400"
                             : "text-muted-foreground"
-                        }`}
+                          }`}
                       >
                         {isFailed ? (
                           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -717,75 +618,49 @@ export function ApplicationsBoardClient({
                         ) : (
                           <Clock className="w-3.5 h-3.5 shrink-0" />
                         )}
-                        <SmartText text={app.status_message} lines={2} className="block min-w-0 text-xs" />
+                        <span className="truncate">{app.status_message}</span>
                       </p>
                     )}
 
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-[11px] text-muted-foreground">
-                      <span suppressHydrationWarning>Started {formatRelativeTime(app.created_at)}</span>
-                      {["submitted", "failed", "cancelled"].includes(app.status) && (
+                    <div className="text-[11px] text-muted-foreground flex items-center gap-2 pt-0.5">
+                      <span>Submitted {formatRelativeTime(app.created_at)}</span>
+                      {app.job_url && (
                         <>
-                          <span aria-hidden="true">·</span>
-                          <span suppressHydrationWarning>
-                            {app.status === "submitted" ? "Submitted" : app.status === "failed" ? "Failed" : "Cancelled"}{" "}
-                            {formatRelativeTime(app.updated_at)}
-                          </span>
+                          <span>·</span>
+                          <a
+                            href={app.job_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
+                          >
+                            <span>Job posting</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
                         </>
                       )}
                     </div>
-
-                    {earlier.length > 0 && (
-                      <details className="box-border w-full min-w-0 rounded-xl border border-border bg-card-elevated">
-                        <summary className="min-w-0 cursor-pointer break-words px-3 py-2 text-[11px] font-semibold text-muted-foreground [overflow-wrap:anywhere]">
-                          {earlier.length} earlier {earlier.length === 1 ? "attempt" : "attempts"}
-                        </summary>
-                        <ul className="space-y-2 border-t border-border px-3 py-2">
-                          {earlier.map((attempt) => (
-                            <li key={attempt.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-[11px]">
-                              <span
-                                className="min-w-0 break-words text-muted-foreground"
-                                suppressHydrationWarning
-                              >
-                                {STATUS_META[attempt.status as ApplicationStatus]?.label ?? attempt.status}
-                                {" · Started "}{formatRelativeTime(attempt.created_at)}
-                              </span>
-                              <button type="button" onClick={() => setSelectedAppForDrawer(attempt)} className="shrink-0 font-semibold text-accent-text hover:underline">
-                                View details
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </details>
-                    )}
                   </div>
                 </div>
 
                 {/* Right Zone: Actions */}
-                <div className="flex w-full min-w-0 flex-col items-stretch gap-2 self-end [&>a]:w-full [&>button]:w-full md:w-auto md:flex-row md:flex-wrap md:items-center md:self-center md:[&>a]:w-auto md:[&>button]:w-auto">
+                <div className="flex items-center gap-2 shrink-0 self-end md:self-center flex-wrap">
+                  {/* Browserbase Session (Watch Live / Session Replay in new tab) */}
                   <BrowserbaseSessionActions
                     applicationId={app.id}
                     sessionId={app.browserbase_session_id}
                     sessionUrl={app.browserbase_session_url}
-                    active={isActiveStatus(app.status)}
+                    active={isInFlight}
                     compact
                   />
-                  {app.job_url && (
-                    <a href={app.job_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 min-w-0 items-center gap-1 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted">
-                      <span>Open job posting</span>
-                      <ExternalLink className="size-3.5 shrink-0" />
-                    </a>
-                  )}
-                  <Link href="/dashboard/jobs" className="inline-flex min-h-8 items-center rounded-xl px-2 text-xs font-semibold text-muted-foreground hover:text-foreground">
-                    Back to Jobs
-                  </Link>
+
                   {/* Needs Info Action */}
                   {isNeedsInfo && (
                     <Button
                       size="sm"
                       onClick={() => setSelectedAppForMissing(app)}
-                      className="text-xs font-semibold bg-warning-soft text-warning hover:bg-warning-soft/80 border border-warning-border rounded-xl"
+                      className="text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 rounded-xl"
                     >
-                      Fill Missing Data
+                      Fill missing info
                     </Button>
                   )}
 
@@ -797,16 +672,14 @@ export function ApplicationsBoardClient({
                       title={app.job_title || "Role"}
                       company={app.company || "Company"}
                       existingApplicationId={app.id}
-                      captchaCooldown={captchaCooldown}
                       triggerButton={
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={captchaCooldown}
-                          className="text-xs rounded-xl flex items-center gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 disabled:opacity-60"
+                          className="text-xs rounded-xl flex items-center gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
-                          <span>{captchaCooldown ? "Try again later" : "Retry"}</span>
+                          <span>Retry</span>
                         </Button>
                       }
                     />
@@ -829,11 +702,26 @@ export function ApplicationsBoardClient({
                     size="sm"
                     variant="outline"
                     onClick={() => setSelectedAppForDrawer(app)}
-                    aria-label={`View application details for ${app.job_title || "this job"}`}
                     className="text-xs rounded-xl border-border bg-card hover:bg-muted text-foreground flex items-center gap-1.5"
                   >
                     <Eye className="w-3.5 h-3.5" />
                     <span>View details</span>
+                  </Button>
+
+                  {/* Delete Action Button */}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => handleDeleteApplication(app.id)}
+                    disabled={deletingAppId === app.id}
+                    title="Delete application"
+                    className="text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl px-2 h-8"
+                  >
+                    {deletingAppId === app.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-destructive" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
                   </Button>
                 </div>
               </div>
@@ -841,6 +729,7 @@ export function ApplicationsBoardClient({
           })
         )}
       </div>
+      )}
 
       {/* Details Drawer */}
       <ApplicationDetailsDrawer
@@ -855,6 +744,11 @@ export function ApplicationsBoardClient({
         onCancel={() => {
           if (selectedAppForDrawer) {
             handleCancelApplication(selectedAppForDrawer.id);
+          }
+        }}
+        onDelete={() => {
+          if (selectedAppForDrawer) {
+            handleDeleteApplication(selectedAppForDrawer.id);
           }
         }}
       />
@@ -878,3 +772,4 @@ export function ApplicationsBoardClient({
     </div>
   );
 }
+

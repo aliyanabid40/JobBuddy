@@ -4,18 +4,13 @@
  *
  * Validates with Zod, updates application_answers, saves to user_saved_answers
  * if remember is checked, updates application status to ready_to_fill,
- * writes an application_events row, and sends Inngest event application/info.completed.
+ * writes an application_events row, and resumes the LangGraph agent.
  */
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { inngest } from "@/lib/inngest/client";
-import { normalize } from "@/lib/applications/mapProfileToFields";
-import {
-  InfoCompletedEvent,
-  InfoCompletedEventSchema,
-} from "@/lib/inngest/events";
+import { normalize, isResumeField, sanitizeFieldLabel } from "@/lib/applications/mapProfileToFields";
 import {
   InvalidStateTransitionError,
   assertTransition,
@@ -53,7 +48,7 @@ const AnswerItemSchema = z.object({
 });
 
 const SaveAnswersSchema = z.object({
-  answers: z.array(AnswerItemSchema).min(1, "At least one answer is required."),
+  answers: z.array(AnswerItemSchema).default([]),
   remember: z.boolean().default(true),
 });
 
@@ -117,13 +112,36 @@ export async function POST(request: Request, props: RouteParams) {
     const missingByKey = new Map(missingFields.map((field) => [field.fieldKey, field]));
     const answersByKey = new Map(answers.map((answer) => [answer.fieldKey, answer]));
 
+    // Query latest resume in case a resume upload is being answered
+    const { data: latestResume } = await supabase
+      .from("resumes")
+      .select("storage_path, file_name")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
     for (const answer of answers) {
       const missing = missingByKey.get(answer.fieldKey);
-      if (!missing || missing.label !== answer.label) {
+      if (
+        !missing ||
+        (missing.label !== answer.label &&
+          sanitizeFieldLabel(missing.label) !== sanitizeFieldLabel(answer.label))
+      ) {
         return NextResponse.json(
           { ok: false, error: "One or more answers do not match this application form." },
           { status: 400 }
         );
+      }
+
+      const isResume =
+        missing.fieldType === "file" ||
+        missing.category === "resume" ||
+        missing.profileKey === "resume" ||
+        isResumeField({ label: missing.label, type: missing.fieldType });
+
+      if (isResume && (!answer.value || answer.value === "resume")) {
+        answer.value = latestResume?.storage_path || latestResume?.file_name || "resume";
       }
 
       const required = missing.required ?? missing.missing;
@@ -132,9 +150,9 @@ export async function POST(request: Request, props: RouteParams) {
         (typeof answer.value === "string" && answer.value.trim().length === 0) ||
         (Array.isArray(answer.value) && answer.value.length === 0) ||
         (missing.fieldType === "checkbox" && answer.value === false);
-      if (required && empty) {
+      if (required && empty && !isResume) {
         return NextResponse.json(
-          { ok: false, error: `"${missing.label}" is required.` },
+          { ok: false, error: `"${sanitizeFieldLabel(missing.label)}" is required.` },
           { status: 400 }
         );
       }
@@ -177,6 +195,14 @@ export async function POST(request: Request, props: RouteParams) {
     }
 
     const missingRequiredFields = missingFields.filter((field) => {
+      const isResume =
+        field.fieldType === "file" ||
+        field.category === "resume" ||
+        field.profileKey === "resume" ||
+        isResumeField({ label: field.label, type: field.fieldType });
+      if (isResume && latestResume?.storage_path) {
+        return false;
+      }
       const required = field.required ?? field.missing;
       const answer = answersByKey.get(field.fieldKey);
       if (!required || !answer) return required;
@@ -258,15 +284,33 @@ export async function POST(request: Request, props: RouteParams) {
     const updatedMappings = ((application.field_mappings ?? []) as FieldMapping[]).map(
       (mapping) => {
         const value = answeredValues.get(mapping.fieldKey);
-        return value === undefined
-          ? mapping
-          : {
-              ...mapping,
-              value,
-              source: "user" as const,
-              status: "filled" as const,
-              missing: false,
-            };
+        if (value !== undefined) {
+          return {
+            ...mapping,
+            value,
+            source: "user" as const,
+            status: "filled" as const,
+            missing: false,
+          };
+        }
+        const isResume =
+          mapping.fieldType === "file" ||
+          mapping.category === "resume" ||
+          mapping.profileKey === "resume" ||
+          isResumeField({ label: mapping.label, type: mapping.fieldType });
+        if (isResume && latestResume?.storage_path) {
+          return {
+            ...mapping,
+            fieldType: "file" as const,
+            category: "resume" as const,
+            profileKey: "resume",
+            value: latestResume.storage_path,
+            source: "profile" as const,
+            status: "filled" as const,
+            missing: false,
+          };
+        }
+        return mapping;
       }
     );
 
@@ -291,39 +335,77 @@ export async function POST(request: Request, props: RouteParams) {
       );
     }
 
-    const { error: eventError } = await supabase.from("application_events").insert({
-      application_id: application.id,
-      user_id: user.id,
-      event_type: "info_completed",
-      message: `User completed ${answers.length} required question(s).`,
-      metadata: {
-        answersCount: answers.length,
-        fieldKeys: answers.map((a) => a.fieldKey),
-        rememberSaved: remember,
-      },
-    });
-    if (eventError) {
-      return NextResponse.json(
-        { ok: false, error: "Your answers were saved, but the application timeline could not be updated." },
-        { status: 500 }
+    try {
+      const { createAdminClient } = await import("@/lib/supabase/admin");
+      const admin = createAdminClient();
+      await admin.from("application_events").upsert(
+        {
+          application_id: application.id,
+          user_id: user.id,
+          event_type: "info_completed",
+          message: `User completed ${answers.length} required question(s).`,
+          step_key: `info_completed_${Date.now()}`,
+          attempt: 1,
+          metadata: {
+            answersCount: answers.length,
+            fieldKeys: answers.map((a) => a.fieldKey),
+            rememberSaved: remember,
+          },
+        },
+        {
+          onConflict: "application_id,step_key,attempt",
+          ignoreDuplicates: true,
+        }
       );
+    } catch (eventErr) {
+      console.warn("[api/applications/answers] application_events upsert warning:", eventErr);
     }
 
-    // Re-send is safe: the worker matches the application ID and reloads the
-    // persisted mappings after receiving this event.
+    // Notify Inngest background workflow that missing info has been provided.
+    // This immediately wakes up `step.waitForEvent("wait-for-user-info")` and
+    // `step.waitForEvent("wait-for-late-info-*")` so the AI agent resumes form filling without delays.
     try {
-      const eventData = InfoCompletedEventSchema.parse({
+      const { inngest } = await import("@/lib/inngest/client");
+      await inngest.send([
+        {
+          name: "application/info.completed",
+          data: {
+            applicationId: application.id,
+            userId: user.id,
+          },
+        },
+        {
+          name: "job/apply.ready",
+          data: {
+            applicationId: application.id,
+            userId: user.id,
+          },
+        },
+      ]);
+    } catch (inngestErr) {
+      console.warn("[api/applications/answers] inngest.send warning:", inngestErr);
+    }
+
+    // Also notify LangGraph agent if active (dual compatibility)
+    try {
+      const { resumeAiApply } = await import("@/lib/agents/aiApplyGraph");
+      void resumeAiApply({
         applicationId: application.id,
         userId: user.id,
+        answers: Object.fromEntries(
+          answers.map((a) => [
+            a.fieldKey,
+            typeof a.value === "boolean"
+              ? String(a.value)
+              : Array.isArray(a.value)
+                ? a.value.join(", ")
+                : a.value,
+          ])
+        ),
       });
-      const event = InfoCompletedEvent.create(eventData);
-      await event.validate();
-      await inngest.send({ name: event.name, data: event.data });
-    } catch {
-      return NextResponse.json(
-        { ok: false, error: "Your answers were saved, but the AI worker could not be resumed. Please retry." },
-        { status: 502 }
-      );
+    } catch (err) {
+      // Non-fatal: the user's answers are saved; they can retry the AI agent manually.
+      console.error("[api/applications/answers] resumeAiApply failed:", err);
     }
 
     return NextResponse.json({
