@@ -22,6 +22,8 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { inngest } from "../lib/inngest/client.ts";
+import { applyStartEventId } from "../lib/apply/eventIds.ts";
+import { ApplyStartEvent } from "../lib/inngest/events.ts";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -113,12 +115,13 @@ async function resumeCaptcha() {
       status_message: "Resuming automation after CAPTCHA check...",
     })
     .eq("id", applicationId);
+  const useV2 = process.env.APPLY_ENGINE?.trim().toLowerCase() === "v2";
   const res = await inngest.send({
-    id: `captcha-resume-${applicationId}-${Date.now()}`,
-    name: "application/captcha.resolved",
+    id: `${useV2 ? "human-done" : "captcha-resume"}-${applicationId}-${Date.now()}`,
+    name: useV2 ? "apply/human-done" : "application/captcha.resolved",
     data: { applicationId, userId: app.user_id },
   });
-  console.log("captcha resume sent:", JSON.stringify(res));
+  console.log(`${useV2 ? "human-done" : "captcha resume"} sent:`, JSON.stringify(res));
   console.log("APPLICATION_ID=" + applicationId);
 }
 
@@ -183,11 +186,23 @@ async function main() {
     metadata: { platform, harness: true },
   });
 
-  const sendResult = await inngest.send({
-    id: `detect-${applicationId}`,
-    name: "job/application.detect",
-    data: { applicationId, userId },
-  });
+  const useV2 = process.env.APPLY_ENGINE?.trim().toLowerCase() === "v2";
+  let sendResult;
+  if (useV2) {
+    const event = ApplyStartEvent.create({ applicationId, userId });
+    await event.validate();
+    sendResult = await inngest.send({
+      id: applyStartEventId(applicationId),
+      name: event.name,
+      data: event.data,
+    });
+  } else {
+    sendResult = await inngest.send({
+      id: `detect-${applicationId}`,
+      name: "job/application.detect",
+      data: { applicationId, userId },
+    });
+  }
   console.log("inngest send:", JSON.stringify(sendResult));
 
   const watch = process.argv.includes("--watch");
@@ -211,7 +226,7 @@ async function main() {
         last = snapshot;
         console.log("status:", JSON.stringify(appRow));
       }
-      if (appRow && ["submitted", "dry_run", "failed", "cancelled", "missing_info"].includes(appRow.status)) {
+      if (appRow && ["submitted", "dry_run", "unconfirmed", "failed", "cancelled", "missing_info"].includes(appRow.status)) {
         console.log("── final timeline ──");
         for (const e of ev ?? []) {
           console.log(`  ${e.created_at}  ${e.event_type}  [${e.step_key}#${e.attempt}]  ${e.message}`);

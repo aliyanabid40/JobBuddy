@@ -1,8 +1,8 @@
 /**
- * Part 3 — 4-Function Inngest Architecture Skeleton Tests
+ * Part 3 — Inngest function registration contract tests
  *
  * Tests:
- *   3a. functions.ts exports exactly the 4 expected functions in `functions` array
+ *   3a. functions.ts exports the legacy functions and the v2 apply-run function
  *   3b. event schemas validate job/application.detect and job/application.submit
  *   3c. POST /api/applications dispatches job/application.detect with idempotency key
  *   3d. failure handlers filter on exact function_id & submit opens a fresh session
@@ -12,12 +12,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { test } from "node:test";
 import {
+  ApplyStartEvent,
   ApplicationDetectEvent,
   ApplicationSubmitEvent,
 } from "../lib/inngest/events.ts";
 
-test("Part 3a: serve() exports the expected Inngest functions (4 core + sweeper cron)", async () => {
+test("Part 3a: serve() registers the legacy functions and v2 apply-run", async () => {
   const fnSrc = await fs.readFile("lib/inngest/functions.ts", "utf8");
+  const applySrc = await fs.readFile("lib/apply/inngest.ts", "utf8");
   const routeSrc = await fs.readFile("app/api/inngest/route.ts", "utf8");
 
   assert.ok(routeSrc.includes("functions"), "serve() route must pass functions");
@@ -36,7 +38,10 @@ test("Part 3a: serve() exports the expected Inngest functions (4 core + sweeper 
     "submitJobApplication",
     "submitJobApplicationFailure",
     "analyzeResumeAts",
+    "applyRun",
   ]);
+  assert.ok(applySrc.includes('id: "apply-run"'));
+  assert.ok(applySrc.includes("event: ApplyStartEvent"));
 
   for (const id of [
     'id: "detect-application-fields"',
@@ -66,6 +71,13 @@ test("Part 3b: event schemas validate job/application.detect and job/application
     pass: 0,
   });
   await submitEvt.validate();
+
+  const applyStartEvt = ApplyStartEvent.create({
+    applicationId: validUuid,
+    userId: validUuid,
+  });
+  await applyStartEvt.validate();
+  assert.equal(applyStartEvt.name, "job/apply.start");
 });
 
 test("Part 3c: POST /api/applications sends job/application.detect with idempotency key", async () => {

@@ -19,6 +19,7 @@ Fix ONLY the AI Apply flow. Do not touch resume parsing, job matching, or manual
 
 # STACK (keep)
 Served Inngest functions (`lib/inngest/functions.ts` `functions` array):
+- `apply-run` (`job/apply.start`; v2, feature-flagged at the API adapter)
 - `detect-application-fields` (`job/application.detect`)
 - `detect-application-fields-failure`
 - `submit-job-application` (`job/application.submit`)
@@ -26,7 +27,7 @@ Served Inngest functions (`lib/inngest/functions.ts` `functions` array):
 - `sweep-orphaned-sessions` (cron `*/10`)
 Each detect/submit run uses its own Browserbase session (Stagehand + Browserbase SDK). CAPTCHA pause: `application/captcha.resolved`.
 
-`apply-to-job` / `job/apply.requested` is defined in the same file but **not served**. The migrated `application_runs` table exists in the live DB but is not used by the served functions.
+`apply-to-job` / `job/apply.requested` is defined in the same file but **not served**. The v2 `apply-run` now checkpoints through `application_runs`; legacy functions remain served until Phase 6.
 
 # HOW TO RUN TESTS
 ```
@@ -44,12 +45,34 @@ Old served functions stay registered until Phase 6.
 | Phase | Status | Evidence |
 |---|---|---|
 | 0 Audit + Plan | done | Schema confirmed (Supabase MCP); reusable modules listed; file layout + state schema below. |
-| 1 Skeleton | pending | — |
+| 1 Skeleton | done (code; migration pending) | Behavioral graph/recovery/deadline/idempotency tests pass; `npx tsc --noEmit` passes. Apply migration 020 before running v2 against the live DB. |
 | 2 Browser layer | pending | — |
 | 3 Map + Fill | pending | — |
 | 4 Pauses | pending | — |
 | 5 Submit + Confirm | pending | — |
 | 6 Switch + Cleanup | pending | — |
+
+## PHASE 1 — SKELETON
+
+- Added the 11-node LangGraph with conditional routing, step cap, active-time
+  budget, and per-node interrupts so each graph node can run in its own Inngest
+  `step.run`.
+- Registered `apply-run` with per-user/global concurrency, durable checkpoint
+  resume, user/human wait events, timeline writes, and exactly-once credit
+  refund handling. The existing API path sends v2's stable `job/apply.start`
+  event only when `APPLY_ENGINE=v2`; v1 remains the default.
+- Hardened checkpoint and run DB operations to surface errors instead of
+  treating them as empty state. Reused the existing Supabase checkpointer and
+  credit RPCs.
+- Added `supabase/migrations/020_apply_v2_node_names.sql` to allow the v2 node
+  names in the existing `application_runs.current_step` constraint. It has not
+  been applied to the live database; do not run v2 until it is applied.
+- Evidence: `node --test tests/phase1_v2_skeleton.test.mjs
+  tests/part3_four_inngest_functions.test.mjs` (10/10); `npx tsc --noEmit`
+  (pass). The full `npm test` run before the final fixes failed on local-HTTP
+  integration and legacy UI/lifecycle assertions, as well as an obsolete test
+  mock API; that mock was replaced and the focused suite passes. The full suite
+  was not rerun after the fixes.
 
 ## PHASE 0 — AUDIT FINDINGS
 

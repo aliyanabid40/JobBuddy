@@ -35,6 +35,7 @@ import { runWithTimingContext } from "@/lib/automation/diagnostics";
 import {
   DETECT_RUN_DEADLINE_MS,
   MAX_INNGEST_ATTEMPTS,
+  MAX_MISSING_INFO_PASSES,
   SUBMIT_RUN_DEADLINE_MS,
   executeWithRunDeadline as executeWithRunDeadlineCore,
   isStepFailureRetriable,
@@ -61,6 +62,7 @@ import {
 export {
   DETECT_RUN_DEADLINE_MS,
   MAX_INNGEST_ATTEMPTS,
+  MAX_MISSING_INFO_PASSES,
   SUBMIT_RUN_DEADLINE_MS,
   isStepFailureRetriable,
 };
@@ -99,6 +101,7 @@ import {
 } from "@/lib/ai/cover-letter";
 import { isDryRun } from "@/lib/automation/form-filler";
 import { refundApplicationCredit as refundReservedApplicationCredit } from "@/lib/applications/credits";
+import { applyRun } from "@/lib/apply/inngest";
 import type {
   ApplyProfileSnapshot,
   DetectedField,
@@ -2103,7 +2106,7 @@ export const submitJobApplication = inngest.createFunction(
     const fillResult = fillOutcome.result;
 
     if (!fillResult.success && fillResult.unresolvedFields.length > 0) {
-      if (pass < 2) {
+      if (pass < MAX_MISSING_INFO_PASSES) {
         const missingMappings: FieldMapping[] = fillResult.unresolvedFields.map((field) => ({
           fieldKey: field.key,
           label: field.label,
@@ -2158,6 +2161,7 @@ export const submitJobApplication = inngest.createFunction(
             applicationId,
             userId,
             pass: pass + 1,
+            ...(activeSubmitSessionId ? { resumeSessionId: activeSubmitSessionId } : {}),
           }),
         });
 
@@ -2308,4 +2312,5 @@ export const functions = [
   submitJobApplicationFailure,
   // temporarily disabled, re-enable before production: sweepOrphanedSessions,
   analyzeResumeAts,
+  applyRun,
 ];

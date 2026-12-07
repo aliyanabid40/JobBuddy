@@ -23,12 +23,14 @@ import {
 } from "@/lib/applications/plans";
 import { resolveEffectivePlan } from "@/lib/stripe/client";
 import {
+  ApplyStartEvent,
   ApplicationDetectEvent,
   ApplicationDetectEventSchema,
   type ApplicationDetectEventData,
 } from "@/lib/inngest/events";
 import { MATCH_THRESHOLD } from "@/config/match";
 import { checkUserProfileCompleteness } from "@/lib/profile/completeness";
+import { applyStartEventId } from "@/lib/apply/eventIds";
 
 const CreateApplicationSchema = z.object({
   jobId: z.string().uuid("jobId must be a valid UUID"),
@@ -391,13 +393,29 @@ export async function POST(request: Request) {
     if (queueEventError) throw queueEventError;
 
     try {
-      const event = ApplicationDetectEvent.create(eventData);
-      await event.validate();
-      await inngest.send({
-        id: `detect-${application.id}`,
-        name: event.name,
-        data: event.data,
-      });
+      // v2 engine adapter: when APPLY_ENGINE=v2, route to apply-run
+      // (job/apply.start); otherwise keep the legacy job/application.detect.
+      const useV2 = process.env.APPLY_ENGINE?.trim().toLowerCase() === "v2";
+      if (useV2) {
+        const event = ApplyStartEvent.create({
+          applicationId: application.id,
+          userId: user.id,
+        });
+        await event.validate();
+        await inngest.send({
+          id: applyStartEventId(application.id),
+          name: event.name,
+          data: event.data,
+        });
+      } else {
+        const event = ApplicationDetectEvent.create(eventData);
+        await event.validate();
+        await inngest.send({
+          id: `detect-${application.id}`,
+          name: event.name,
+          data: event.data,
+        });
+      }
     } catch (sendError) {
       const message =
         sendError instanceof Error ? sendError.message : "Unknown dispatch error";

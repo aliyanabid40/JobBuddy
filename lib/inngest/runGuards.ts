@@ -18,6 +18,7 @@ import type { BlockerType } from "../automation/guardrails.ts";
 export const DETECT_RUN_DEADLINE_MS = 15 * 60 * 1000;
 export const SUBMIT_RUN_DEADLINE_MS = 15 * 60 * 1000;
 export const MAX_INNGEST_ATTEMPTS = 3;
+export const MAX_MISSING_INFO_PASSES = 5;
 
 /**
  * Determine whether an automation step failure should throw `NonRetriableError`

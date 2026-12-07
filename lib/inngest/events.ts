@@ -9,6 +9,56 @@
 import { z } from "zod";
 import { eventType } from "inngest";
 
+// ─── job/apply.start ─────────────────────────────────────────────────────────
+
+export const ApplyStartEventSchema = z
+  .object({
+    applicationId: z.string().uuid("applicationId must be a valid UUID"),
+    userId: z.string().uuid("userId must be a valid UUID"),
+  })
+  .strict();
+
+export type ApplyStartEventData = z.infer<typeof ApplyStartEventSchema>;
+
+export const ApplyStartEvent = eventType("job/apply.start", {
+  schema: ApplyStartEventSchema,
+});
+
+// ─── apply/user-answer ───────────────────────────────────────────────────────
+
+export const ApplyUserAnswerEventSchema = z
+  .object({
+    applicationId: z.string().uuid("applicationId must be a valid UUID"),
+    userId: z.string().uuid("userId must be a valid UUID"),
+    answers: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+export type ApplyUserAnswerEventData = z.infer<
+  typeof ApplyUserAnswerEventSchema
+>;
+
+export const ApplyUserAnswerEvent = eventType("apply/user-answer", {
+  schema: ApplyUserAnswerEventSchema,
+});
+
+// ─── apply/human-done ────────────────────────────────────────────────────────
+
+export const ApplyHumanDoneEventSchema = z
+  .object({
+    applicationId: z.string().uuid("applicationId must be a valid UUID"),
+    userId: z.string().uuid("userId must be a valid UUID"),
+  })
+  .strict();
+
+export type ApplyHumanDoneEventData = z.infer<
+  typeof ApplyHumanDoneEventSchema
+>;
+
+export const ApplyHumanDoneEvent = eventType("apply/human-done", {
+  schema: ApplyHumanDoneEventSchema,
+});
+
 // ─── job/apply.requested ─────────────────────────────────────────────────────
 
 export const ApplyRequestedEventSchema = z

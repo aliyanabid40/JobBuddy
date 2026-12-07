@@ -14,6 +14,16 @@ import type { FieldMapping } from "../automation-types.ts";
 
 /** Nodes of the apply state machine. A run never skips a node. */
 export type ApplyStep =
+  | "prepare"
+  | "open"
+  | "resolve"
+  | "scan"
+  | "map"
+  | "fill"
+  | "verify"
+  | "submit"
+  | "confirm"
+  | "reflect"
   | "planner"
   | "browser_actor"
   | "verifier"
@@ -25,6 +35,10 @@ export type RunStatus =
   | "pending"
   | "running"
   | "awaiting_user"
+  | "paused_blocked"
+  | "dry_run"
+  | "unconfirmed"
+  | "success"
   | "completed"
   | "failed"
   | "cancelled";
@@ -56,6 +70,7 @@ export interface StartRunInput {
   userId: string;
   jobUrl: string;
   platform?: string | null;
+  currentStep?: ApplyStep;
   resumeJson?: unknown;
   resumePdfPath?: string | null;
   planChecklist?: unknown[];
@@ -73,13 +88,18 @@ const RUN_COLUMNS =
 export async function startRun(input: StartRunInput): Promise<RunCheckpoint> {
   const supabase = createAdminClient();
 
-  const { data: active } = await supabase
+  const { data: active, error: lookupError } = await supabase
     .from("application_runs")
     .select(RUN_COLUMNS)
     .eq("application_id", input.applicationId)
     .in("status", ["pending", "running", "awaiting_user"])
     .maybeSingle();
 
+  if (lookupError) {
+    throw new Error(
+      `Could not check active run for ${input.applicationId}: ${lookupError.message}`
+    );
+  }
   if (active) return active as RunCheckpoint;
 
   const { data, error } = await supabase
@@ -89,14 +109,30 @@ export async function startRun(input: StartRunInput): Promise<RunCheckpoint> {
       user_id: input.userId,
       job_url: input.jobUrl,
       platform: input.platform ?? null,
+      current_step: input.currentStep ?? "planner",
       resume_json: input.resumeJson ?? null,
       resume_pdf_path: input.resumePdfPath ?? null,
       plan_checklist: input.planChecklist ?? [],
-      current_step: "planner",
       status: "running",
     })
     .select(RUN_COLUMNS)
     .single();
+
+  if (error?.code === "23505") {
+    const { data: concurrentRun, error: concurrentLookupError } = await supabase
+      .from("application_runs")
+      .select(RUN_COLUMNS)
+      .eq("application_id", input.applicationId)
+      .in("status", ["pending", "running", "awaiting_user"])
+      .maybeSingle();
+
+    if (concurrentLookupError) {
+      throw new Error(
+        `Could not load concurrent run for ${input.applicationId}: ${concurrentLookupError.message}`
+      );
+    }
+    if (concurrentRun) return concurrentRun as RunCheckpoint;
+  }
 
   if (error || !data) {
     throw new Error(`Could not start run for ${input.applicationId}: ${error?.message}`);
@@ -107,12 +143,15 @@ export async function startRun(input: StartRunInput): Promise<RunCheckpoint> {
 /** Fetch the live run for an application, if any. */
 export async function getActiveRun(applicationId: string): Promise<RunCheckpoint | null> {
   const supabase = createAdminClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("application_runs")
     .select(RUN_COLUMNS)
     .eq("application_id", applicationId)
     .in("status", ["pending", "running", "awaiting_user"])
     .maybeSingle();
+  if (error) {
+    throw new Error(`Could not load active run for ${applicationId}: ${error.message}`);
+  }
   return (data as RunCheckpoint) ?? null;
 }
 

@@ -64,20 +64,21 @@ export function createInMemoryRunStore(
 export function createSupabaseRunStore(): RunCheckpointStore {
   return {
     async loadCheckpoint(runId: string): Promise<SerializedRunCheckpoint | null> {
-      try {
-        const { createAdminClient } = await import("../supabase/admin.ts");
-        const supabase = createAdminClient();
-        const { data, error } = await supabase
-          .from("application_runs")
-          .select("langgraph_checkpoint")
-          .eq("id", runId)
-          .maybeSingle();
+      const { createAdminClient } = await import("../supabase/admin.ts");
+      const supabase = createAdminClient();
+      const { data, error } = await supabase
+        .from("application_runs")
+        .select("langgraph_checkpoint")
+        .eq("id", runId)
+        .maybeSingle();
 
-        if (error || !data?.langgraph_checkpoint) return null;
-        return data.langgraph_checkpoint as SerializedRunCheckpoint;
-      } catch {
-        return null;
+      if (error) {
+        throw new Error(`Could not load checkpoint for ${runId}: ${error.message}`);
       }
+      if (!data) {
+        throw new Error(`Application run ${runId} does not exist.`);
+      }
+      return (data.langgraph_checkpoint as SerializedRunCheckpoint | null) ?? null;
     },
 
     async saveCheckpoint(
@@ -85,65 +86,69 @@ export function createSupabaseRunStore(): RunCheckpointStore {
       checkpointPayload: SerializedRunCheckpoint,
       stateSnapshot?: Record<string, unknown>
     ): Promise<void> {
-      try {
-        const { createAdminClient } = await import("../supabase/admin.ts");
-        const supabase = createAdminClient();
-        const patch: Record<string, unknown> = {
-          langgraph_checkpoint: checkpointPayload,
-          updated_at: new Date().toISOString(),
-        };
+      const { createAdminClient } = await import("../supabase/admin.ts");
+      const supabase = createAdminClient();
+      const patch: Record<string, unknown> = {
+        langgraph_checkpoint: checkpointPayload,
+        updated_at: new Date().toISOString(),
+      };
 
-        if (stateSnapshot) {
-          if (typeof stateSnapshot.current_step === "string") {
-            patch.current_step = stateSnapshot.current_step;
-          }
-          if (typeof stateSnapshot.status === "string") {
-            patch.status = stateSnapshot.status;
-          }
-          if (typeof stateSnapshot.step_count === "number") {
-            patch.step_count = stateSnapshot.step_count;
-          }
-          if (typeof stateSnapshot.dry_run === "boolean") {
-            patch.dry_run = stateSnapshot.dry_run;
-          }
-          if (stateSnapshot.filled_fields && typeof stateSnapshot.filled_fields === "object") {
-            patch.filled_fields = stateSnapshot.filled_fields;
-          }
-          if (Array.isArray(stateSnapshot.missing_fields)) {
-            patch.missing_fields = stateSnapshot.missing_fields;
-          }
-          if (stateSnapshot.attempts_per_step && typeof stateSnapshot.attempts_per_step === "object") {
-            patch.attempts_per_step = stateSnapshot.attempts_per_step;
-          }
-          if (Array.isArray(stateSnapshot.observations)) {
-            patch.observations = stateSnapshot.observations;
-          }
-          if (Array.isArray(stateSnapshot.screenshots)) {
-            patch.screenshots = stateSnapshot.screenshots;
-          }
-          if (Array.isArray(stateSnapshot.step_log)) {
-            patch.step_log = stateSnapshot.step_log;
-          }
-          if (stateSnapshot.confirmation_evidence !== undefined) {
-            patch.confirmation_evidence = stateSnapshot.confirmation_evidence;
-          }
-          if (typeof stateSnapshot.browserbase_session_id === "string") {
-            patch.browserbase_session_id = stateSnapshot.browserbase_session_id;
-          }
-          if (typeof stateSnapshot.replay_url === "string") {
-            patch.replay_url = stateSnapshot.replay_url;
-          }
-          if (Array.isArray(stateSnapshot.plan_checklist)) {
-            patch.plan_checklist = stateSnapshot.plan_checklist;
-          }
+      if (stateSnapshot) {
+        if (typeof stateSnapshot.current_step === "string") {
+          patch.current_step = stateSnapshot.current_step;
         }
+        if (typeof stateSnapshot.status === "string") {
+          patch.status = stateSnapshot.status;
+        }
+        if (typeof stateSnapshot.step_count === "number") {
+          patch.step_count = stateSnapshot.step_count;
+        }
+        if (typeof stateSnapshot.dry_run === "boolean") {
+          patch.dry_run = stateSnapshot.dry_run;
+        }
+        if (stateSnapshot.filled_fields && typeof stateSnapshot.filled_fields === "object") {
+          patch.filled_fields = stateSnapshot.filled_fields;
+        }
+        if (Array.isArray(stateSnapshot.missing_fields)) {
+          patch.missing_fields = stateSnapshot.missing_fields;
+        }
+        if (stateSnapshot.attempts_per_step && typeof stateSnapshot.attempts_per_step === "object") {
+          patch.attempts_per_step = stateSnapshot.attempts_per_step;
+        }
+        if (Array.isArray(stateSnapshot.observations)) {
+          patch.observations = stateSnapshot.observations;
+        }
+        if (Array.isArray(stateSnapshot.screenshots)) {
+          patch.screenshots = stateSnapshot.screenshots;
+        }
+        if (Array.isArray(stateSnapshot.step_log)) {
+          patch.step_log = stateSnapshot.step_log;
+        }
+        if (stateSnapshot.confirmation_evidence !== undefined) {
+          patch.confirmation_evidence = stateSnapshot.confirmation_evidence;
+        }
+        if (typeof stateSnapshot.browserbase_session_id === "string") {
+          patch.browserbase_session_id = stateSnapshot.browserbase_session_id;
+        }
+        if (typeof stateSnapshot.replay_url === "string") {
+          patch.replay_url = stateSnapshot.replay_url;
+        }
+        if (Array.isArray(stateSnapshot.plan_checklist)) {
+          patch.plan_checklist = stateSnapshot.plan_checklist;
+        }
+      }
 
-        await supabase
-          .from("application_runs")
-          .update(patch)
-          .eq("id", runId);
-      } catch (err) {
-        console.warn("[supabaseCheckpointer] saveCheckpoint warning:", err);
+      const { data, error } = await supabase
+        .from("application_runs")
+        .update(patch)
+        .eq("id", runId)
+        .select("id")
+        .maybeSingle();
+      if (error) {
+        throw new Error(`Could not save checkpoint for ${runId}: ${error.message}`);
+      }
+      if (!data) {
+        throw new Error(`Could not save checkpoint: application run ${runId} was not found.`);
       }
     },
   };
