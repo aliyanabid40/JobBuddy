@@ -35,16 +35,127 @@ npx tsc --noEmit
 ```
 Real proof: Inngest dev `:8288` + Browserbase + `AI_APPLY_DRY_RUN=true`.
 
-# STATUS
+# STATUS — v2 ENGINE REDESIGN (Dec 2026)
 
-| Part | Status | Evidence |
+The old patched detect+submit flow is being replaced by a new LangGraph engine in
+`lib/apply/`, gated behind `APPLY_ENGINE=v2` (default `v1` until Phase 6).
+Old served functions stay registered until Phase 6.
+
+| Phase | Status | Evidence |
 |---|---|---|
-| A Audit | done | Design decision + bug ledger below. LangGraph NOT wired in; flow patched. |
-| B Core fixes (7, 8, 10) | done | Bug 7 code+tests present; Bug 8 no `deadline-*` events in healthy run; Bug 10 refs match. |
-| C Page + form | partial | Workable runs `a219b9ac` + `b9454090` → `dry_run` (8/11 fields incl. resume; classifier→cookie→scroll→fill with read-back). Lever+Greenhouse BLOCKED on a real cloud CAPTCHA/bot-check (datacenter IP). |
-| D Human pauses | partial | captcha pause WORKS in detect stage at Lever + Greenhouse (run `d1c4a2f8`: `page-classified=captcha`, `captcha_required`). Submit-stage pause + resume re-emit verified (`a1bb333d` attempt 2). Deviation: session does NOT survive the pause (documented below). |
-| E Submit + confirm | done | Hard `assertSubmitClickAllowed()` guard now called at the real Submit click (`fillAndSubmitForm` L1027, `safeSubmitAndConfirm` L280). Behavioural tests `tests/part12_dry_run_guard.test.mjs` (5/5): guard throws at click, Submit never clicked; confirmation capture now returns URL + reference number. |
-| F Final | done | Manual real-submit checklist + evidence list + risks + sweeper reminder below. Fresh real DRY_RUN `b9454090` after Part E changes: `dry_run`, 8/11 fields, 0 leaks. |
+| 0 Audit + Plan | done | Schema confirmed (Supabase MCP); reusable modules listed; file layout + state schema below. |
+| 1 Skeleton | pending | — |
+| 2 Browser layer | pending | — |
+| 3 Map + Fill | pending | — |
+| 4 Pauses | pending | — |
+| 5 Submit + Confirm | pending | — |
+| 6 Switch + Cleanup | pending | — |
+
+## PHASE 0 — AUDIT FINDINGS
+
+### Live schema (verified via Supabase MCP, project `adizcgpjzmxjfcqpzmnj`)
+
+**`job_applications`** (contract columns kept): id, user_id, job_id, platform,
+job_url, job_title, company, status, detected_fields, field_mappings,
+missing_fields, browserbase_session_id, browserbase_session_url, error, attempts,
+status_message, error_log, idempotency_key, usage_date, credit_reserved_at,
+credit_refunded_at, error_code, failed_step, attempt_count, canonical_apply_url,
+**failure_reason**, **filled_fields**, tracker_stage, tracker_notes, created_at,
+updated_at.
+
+**`application_events`**: id, application_id, user_id, event_type, message,
+metadata (jsonb), created_at, step_key, attempt.
+
+**`application_runs`** (migrations 016–019 applied): id, application_id, user_id,
+job_url, platform, browserbase_session_id, replay_url, resume_json,
+resume_pdf_path, plan_checklist, current_step, filled_fields, missing_fields,
+attempts_per_step, observations, screenshots, status, created_at, updated_at,
+**step_log**, **confirmation_evidence**, **step_count**, **dry_run**,
+**langgraph_checkpoint**, **failure_reason**.
+
+**`user_saved_answers`**: id, user_id, field_key, category, label, answer (jsonb).
+**`resumes`**: id, user_id, storage_path, file_type, parse_status, file_name, file_size.
+**`profiles`**: id, full_name, email, phone, location, github_url, linkedin_url,
+summary, onboarding_done, website_url.
+
+### Contracts to keep
+- API route `app/api/applications/route.ts` POST → sends `job/application.detect`
+  with `{applicationId, userId}`. Thin adapter re-emits `job/apply.start` when
+  `APPLY_ENGINE=v2`.
+- Status values (stateMachine.ts): queued, scanning, missing_info, ready_to_fill,
+  in_progress, submitted, dry_run, failed, cancelled, unsupported (+ legacy aliases).
+- Failure reasons (failure.ts): cdp_connect_failed, session_expired, captcha,
+  overlay_blocked, field_not_found, wrong_page_listing, job_mismatch, llm_failed,
+  timeout, db_error, application_not_found, unknown.
+- UI reads: status, status_message, failure_reason, attempt info,
+  application_events (timeline), Watch Live / Session Replay.
+- Credit reserve/refund exactly-once via RPC `reserve_application_credit` /
+  `refund_application_credit`.
+
+### Reusable modules (import, do NOT copy)
+| Module | Source | Used for |
+|---|---|---|
+| `resolveApplyUrl`, `stripTrackingParams`, `unwrapAggregatorRedirect` | `lib/automation/resolveApplyUrl.ts` | canonical apply URL per ATS |
+| `dismissCookieBanner`, `removeDarkOverlays`, `pageInteractive` | `lib/automation/dismissCookieBanner.ts` | deterministic cookie dismissal |
+| `classifyPage`, `classifyPageObservation`, `WrongPageListingError` | `lib/automation/pageClassifier.ts` | page classification |
+| `mapProfileToFields` | `lib/applications/mapProfileToFields.ts` | field mapping |
+| `classifyFailureReason`, `classifyAutomationFailure`, `AutomationError`, `FAILURE_REASONS` | `lib/automation/failure.ts` | failure classification |
+| `reserveApplicationCredit`/`refundApplicationCredit` | `lib/applications/credits.ts` | credit logic |
+| `assertTransition`, `ApplicationStatus` | `lib/applications/stateMachine.ts` | status transitions |
+| `createAdminClient` | `lib/supabase/admin.ts` | service-role DB |
+| `SupabaseCheckpointSaver`, `createInMemoryRunStore` | `lib/agents/supabaseCheckpointer.ts` | LangGraph checkpointer |
+| `detectPlatform`, `resolveApplicationUrl`, `getAdapter` | `lib/automation/adapters/index.ts` | platform detection |
+| `buildBrowserbaseSessionUrl` | `lib/applications/browserbase-url.ts` | replay URL |
+| `startRun`, `getActiveRun`, `patchRun`, `attachSession`, `pauseRunForUser`, `finishRun` | `lib/applications/runs.ts` | run checkpoint |
+| `AiApplyState` concepts | `lib/agents/applyState.ts` | state schema base |
+| `findApplicationForm`/`ensureApplicationForm` | `lib/automation/findApplicationForm.ts`, `ensureApplicationForm.ts` | form resolver |
+| `assertSubmitClickAllowed`, fill strategies | `lib/automation/form-filler.ts` | DRY_RUN guard, fill |
+| `jobListingResolver` | `lib/automation/jobListingResolver.ts` | job_list matching |
+| `loadProfileSnapshot`/`loadSavedAnswers` patterns | `lib/inngest/functions.ts` (not exported) | context loading (recreate in `lib/apply/context.ts`) |
+
+### Existing LangGraph assessment
+- `src/agents/aiApplyGraph.ts` has a 7-node stub (planner, browser_actor, verifier,
+  ask_user, submitter, confirmer, reflector) — `browser_actor` is a no-op stub.
+  NOT wired into any served Inngest function. `application_runs` row count = 0.
+- `supabaseCheckpointer.ts` is reusable and tested (crash recovery works).
+- Decision: reuse checkpointer + state schema concepts; build a NEW graph with
+  the 11-node set. Old graph stays until Phase 6.
+
+## FILE LAYOUT (`lib/apply/`)
+```
+lib/apply/
+├── state.ts              # State schema (11 node names + pause fields)
+├── graph.ts              # LangGraph StateGraph, all nodes + conditional edges
+├── checkpointer.ts       # Re-export SupabaseCheckpointSaver
+├── credits.ts            # Exactly-once refund wrapper (idempotency guard)
+├── errors.ts             # Failure reason classification (reuse failure.ts)
+├── events.ts             # step_log + application_events writing helpers
+├── inngest.ts            # apply-run function + failure handler + concurrency
+├── adapter.ts            # job/application.detect -> job/apply.start (APPLY_ENGINE=v2)
+├── context.ts            # Load profile, saved answers, resume signed URL
+├── nodes/
+│   ├── prepare.ts  open.ts  resolve.ts  scan.ts  map.ts
+│   ├── askUser.ts  fill.ts  verify.ts  submit.ts  confirm.ts  reflect.ts
+├── browser/
+│   ├── session.ts   # status check, retry 2s/5s/10s, release in finally
+│   ├── observe.ts   # fresh screenshot + element list
+│   ├── scan.ts      # scroll-and-scan 600px steps, collect controls
+│   └── formResolver.ts # apply button, new tab, iframe, multi-step, shadow DOM
+└── tests/
+    ├── graph-order.test.ts  crash-recovery.test.ts  deadline.test.ts
+    ├── idempotency.test.ts  browser-layer.test.ts   dry-run-guard.test.ts
+```
+
+## STATE SCHEMA (lib/apply/state.ts)
+Extends `AiApplyState` with new node names:
+`prepare | open | resolve | scan | map | ask_user | fill | verify | submit | confirm | reflect`.
+Added fields: `pause_kind` ("none"|"missing_info"|"captcha"|"login"),
+`resume_signed_url`, `platform_adapter`, `session_keepalive`,
+`filled_fields_verified` (Record<string,boolean>), `step_log` per node.
+
+---
+
+# LEGACY STATUS (v1 flow — kept for reference until Phase 6)
 
 ## PART A — DESIGN DECISION: PATCH, DO NOT WIRE LANGGRAPH
 
