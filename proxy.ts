@@ -1,8 +1,27 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // ── OAuth safety net ─────────────────────────────────────────────────────
+  // Supabase falls back to the project "Site URL" when the redirect target is
+  // not in its allow list, so the ?code= can land on "/" (or any other page)
+  // instead of /auth/callback. Catch it here and forward to the real callback
+  // so the code exchange still completes. API routes are excluded so their own
+  // handlers are never rewritten; static files are excluded by the matcher.
+  if (!pathname.startsWith("/api") && pathname !== "/auth/callback") {
+    const code = request.nextUrl.searchParams.get("code");
+    if (code) {
+      const callbackUrl = request.nextUrl.clone();
+      callbackUrl.pathname = "/auth/callback";
+      callbackUrl.search = "";
+      callbackUrl.searchParams.set("code", code);
+      const next = request.nextUrl.searchParams.get("next");
+      if (next) callbackUrl.searchParams.set("next", next);
+      return NextResponse.redirect(callbackUrl);
+    }
+  }
 
   // OAuth / email plumbing endpoints (e.g. /auth/callback) read the session
   // themselves. Running a redundant `getUser()` here would add a full round

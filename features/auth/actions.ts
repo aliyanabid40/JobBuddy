@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
@@ -9,6 +10,20 @@ import { createClient } from "@/lib/supabase/server";
 export interface AuthResult {
   ok: boolean;
   error?: string;
+}
+
+/**
+ * Build the public origin of the current request from the proxy-forwarded
+ * headers (Vercel sets x-forwarded-host/proto) so email redirects land on the
+ * same domain the user is using. Never hardcode a domain.
+ */
+async function getRequestOrigin(): Promise<string> {
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host");
+  if (!host) return "";
+  const isLocal = host.startsWith("localhost") || host.startsWith("127.0.0.1");
+  const proto = h.get("x-forwarded-proto") ?? (isLocal ? "http" : "https");
+  return `${proto}://${host}`;
 }
 
 // ── Sign Up ────────────────────────────────────────────────────────────────
@@ -35,7 +50,7 @@ export async function signUp(formData: FormData): Promise<AuthResult> {
         full_name: fullName,
         email: email // stored in metadata for trigger fallback
       },
-      emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/auth/callback`,
+      emailRedirectTo: `${await getRequestOrigin()}/auth/callback`,
     },
   });
 
