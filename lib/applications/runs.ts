@@ -43,6 +43,25 @@ export type RunStatus =
   | "failed"
   | "cancelled";
 
+export interface RunConfirmationEvidence {
+  confirmation_text: string | null;
+  reference_number: string | null;
+  final_url: string | null;
+  screenshot_ref: string | null;
+  captured_at: string;
+}
+
+export interface RunStepLogEntry {
+  step_no: number;
+  node: string;
+  action: string;
+  observation_summary: string;
+  screenshot_ref: string | null;
+  result: "success" | "fail" | "retry";
+  duration_ms: number;
+  timestamp: string;
+}
+
 export interface RunCheckpoint {
   id: string;
   application_id: string;
@@ -61,6 +80,11 @@ export interface RunCheckpoint {
   observations: unknown[];
   screenshots: unknown[];
   status: RunStatus;
+  confirmation_evidence?: RunConfirmationEvidence | null;
+  step_log?: RunStepLogEntry[];
+  step_count?: number;
+  dry_run?: boolean;
+  failure_reason?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -77,7 +101,7 @@ export interface StartRunInput {
 }
 
 const RUN_COLUMNS =
-  "id, application_id, user_id, job_url, platform, browserbase_session_id, replay_url, resume_json, resume_pdf_path, plan_checklist, current_step, filled_fields, missing_fields, attempts_per_step, observations, screenshots, status, created_at, updated_at";
+  "id, application_id, user_id, job_url, platform, browserbase_session_id, replay_url, resume_json, resume_pdf_path, plan_checklist, current_step, filled_fields, missing_fields, attempts_per_step, observations, screenshots, status, confirmation_evidence, step_log, step_count, dry_run, failure_reason, created_at, updated_at";
 
 /**
  * Create the run checkpoint for a fresh application attempt.
@@ -214,7 +238,10 @@ export async function pauseRunForUser(
 /** Close out a run with a terminal status. */
 export async function finishRun(
   runId: string,
-  status: Extract<RunStatus, "completed" | "failed" | "cancelled">
+  status: Extract<
+    RunStatus,
+    "completed" | "failed" | "cancelled" | "dry_run" | "unconfirmed"
+  >
 ): Promise<void> {
   await patchRun(runId, { status });
 }

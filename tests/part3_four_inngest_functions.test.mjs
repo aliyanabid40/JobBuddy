@@ -2,7 +2,7 @@
  * Part 3 — Inngest function registration contract tests
  *
  * Tests:
- *   3a. functions.ts exports the legacy functions and the v2 apply-run function
+ *   3a. functions.ts serves v2 apply-run and resume analysis, not legacy apply handlers
  *   3b. event schemas validate job/application.detect and job/application.submit
  *   3c. POST /api/applications dispatches job/application.detect with idempotency key
  *   3d. failure handlers filter on exact function_id & submit opens a fresh session
@@ -17,7 +17,7 @@ import {
   ApplicationSubmitEvent,
 } from "../lib/inngest/events.ts";
 
-test("Part 3a: serve() registers the legacy functions and v2 apply-run", async () => {
+test("Part 3a: serve() registers v2 apply-run and resume analysis", async () => {
   const fnSrc = await fs.readFile("lib/inngest/functions.ts", "utf8");
   const applySrc = await fs.readFile("lib/apply/inngest.ts", "utf8");
   const routeSrc = await fs.readFile("app/api/inngest/route.ts", "utf8");
@@ -31,15 +31,7 @@ test("Part 3a: serve() registers the legacy functions and v2 apply-run", async (
     .map((line) => line.replace(/\/\/.*$/, "").trim().replace(/,$/, "").trim())
     .filter(Boolean);
 
-  // sweepOrphanedSessions is temporarily disabled; analyzeResumeAts is present
-  assert.deepEqual(exportedNames, [
-    "detectApplicationFields",
-    "detectApplicationFieldsFailure",
-    "submitJobApplication",
-    "submitJobApplicationFailure",
-    "analyzeResumeAts",
-    "applyRun",
-  ]);
+  assert.deepEqual(exportedNames, ["analyzeResumeAts", "applyRun"]);
   assert.ok(applySrc.includes('id: "apply-run"'));
   assert.ok(applySrc.includes("event: ApplyStartEvent"));
 
@@ -80,12 +72,12 @@ test("Part 3b: event schemas validate job/application.detect and job/application
   assert.equal(applyStartEvt.name, "job/apply.start");
 });
 
-test("Part 3c: POST /api/applications sends job/application.detect with idempotency key", async () => {
+test("Part 3c: POST /api/applications sends job/apply.start with idempotency key", async () => {
   const src = await fs.readFile("app/api/applications/route.ts", "utf8");
-  assert.ok(src.includes("ApplicationDetectEvent"), "Route must use ApplicationDetectEvent");
+  assert.ok(src.includes("ApplyStartEvent"), "Route must use ApplyStartEvent");
   assert.ok(
-    src.includes("id: `detect-${application.id}`"),
-    "Route must set detect-${application.id} idempotency key"
+    src.includes("applyStartEventId(application.id)"),
+    "Route must use the stable apply-run idempotency key"
   );
 });
 

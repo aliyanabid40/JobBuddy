@@ -9,8 +9,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createBrowserbaseClient } from "@/lib/applications/browserbase-session";
 import { inngest } from "@/lib/inngest/client";
 import {
-  CaptchaResolvedEvent,
-  CaptchaResolvedEventSchema,
+  ApplyHumanDoneEvent,
+  ApplyHumanDoneEventSchema,
 } from "@/lib/inngest/events";
 
 interface RouteParams {
@@ -78,8 +78,8 @@ export async function POST(_request: Request, props: RouteParams) {
 
     await inngest.send({
       id: `captcha-resume-${applicationId}-${Date.now()}`,
-      name: CaptchaResolvedEvent.name,
-      data: CaptchaResolvedEventSchema.parse({
+      name: ApplyHumanDoneEvent.name,
+      data: ApplyHumanDoneEventSchema.parse({
         applicationId,
         userId: user.id,
       }),

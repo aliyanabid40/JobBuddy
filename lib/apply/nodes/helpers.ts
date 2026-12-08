@@ -8,7 +8,21 @@ import type {
   ApplyNodeName,
   StepLogEntry,
 } from "../state.ts";
+import type { DetectedPlatform } from "../../automation-types.ts";
 import { MAX_RUN_STEPS } from "../state.ts";
+
+export function requireDetectedPlatform(value: string | null): DetectedPlatform {
+  switch (value) {
+    case "greenhouse":
+    case "lever":
+    case "workable":
+    case "wellfound":
+    case "unsupported":
+      return value;
+    default:
+      throw new Error(`Cannot use browser automation without a detected ATS platform.`);
+  }
+}
 
 export function buildStepLog(
   stepNo: number,

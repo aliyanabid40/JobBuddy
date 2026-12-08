@@ -75,12 +75,12 @@ describe("Option 1 — Human-in-the-loop CAPTCHA Pause & Resume", () => {
     assert.ok(src.includes("captcha_timeout"));
   });
 
-  it("captcha-resume API route validates auth/state and sends CaptchaResolvedEvent", () => {
+  it("captcha-resume API route validates auth/state and sends the v2 human-done event", () => {
     const src = readFileSync(
       new URL("../app/api/applications/[id]/captcha-resume/route.ts", import.meta.url),
       "utf8"
     );
-    assert.ok(src.includes("CaptchaResolvedEvent.name"));
+    assert.ok(src.includes("ApplyHumanDoneEvent.name"));
     assert.ok(src.includes('app.failure_reason !== "captcha"'));
   });
 

@@ -3,7 +3,7 @@
  * Part E: the DRY_RUN guard must THROW at the final Submit click itself, not
  * merely skip an earlier flag. Proves:
  *   12a. assertSubmitClickAllowed() throws DryRunSubmitBlockedError when AI_APPLY_DRY_RUN=true.
- *   12b. assertSubmitClickAllowed() is a no-op when AI_APPLY_DRY_RUN is unset/false.
+ *   12b. assertSubmitClickAllowed() fails closed when AI_APPLY_DRY_RUN is unset.
  *   12c. safeSubmitAndConfirm() throws at the click when the env is true even though the
  *        `dryRun` argument is false (flag disagreement), and the Submit button is never clicked.
  */
@@ -155,11 +155,11 @@ test("Part 12a: assertSubmitClickAllowed throws DryRunSubmitBlockedError when AI
   }
 });
 
-test("Part 12b: assertSubmitClickAllowed is a no-op when AI_APPLY_DRY_RUN is unset", () => {
+test("Part 12b: assertSubmitClickAllowed refuses a submit when AI_APPLY_DRY_RUN is unset", () => {
   const prev = process.env.AI_APPLY_DRY_RUN;
   delete process.env.AI_APPLY_DRY_RUN;
   try {
-    assert.doesNotThrow(() => assertSubmitClickAllowed());
+    assert.throws(() => assertSubmitClickAllowed(), DryRunSubmitBlockedError);
   } finally {
     if (prev !== undefined) process.env.AI_APPLY_DRY_RUN = prev;
   }

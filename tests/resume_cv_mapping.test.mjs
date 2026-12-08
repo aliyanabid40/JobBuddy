@@ -8,6 +8,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  fieldDisplayLabelMatches,
+  getFieldDisplayLabel,
   mapProfileToFields,
   sanitizeFieldLabel,
   isResumeField,
@@ -19,6 +21,27 @@ import {
 } from "../lib/ai/field-mapper.ts";
 
 describe("Resume/CV label sanitization & detection", () => {
+  it("uses the same stable fallback label for display and saved answers", () => {
+    assert.equal(getFieldDisplayLabel("field_17", ""), "field_17");
+    assert.equal(getFieldDisplayLabel("field_17", null), "field_17");
+    assert.equal(
+      fieldDisplayLabelMatches("field_17", "", "field_17", ""),
+      true
+    );
+    assert.equal(
+      fieldDisplayLabelMatches("field_17", "field_17", "field_17", ""),
+      true
+    );
+    assert.equal(
+      fieldDisplayLabelMatches("field_17", "Phone", "field_17", ""),
+      false
+    );
+    assert.equal(
+      fieldDisplayLabelMatches("different_key", "field_17", "field_17", ""),
+      false
+    );
+  });
+
   it("strips upload widget garbage from label", () => {
     const garbled =
       "Resume/CV*AttachAttachDropboxGoogle DriveEnter manuallyEnter manuallyAccepted file types: pdf, doc, docx, txt, rtf";
@@ -58,6 +81,8 @@ describe("Resume/CV label sanitization & detection", () => {
     assert.equal(isResumeField({ label: "Curriculum Vitae", type: "text" }), true);
     assert.equal(isResumeField({ label: "Attach your resume", type: "text" }), true);
     assert.equal(isResumeField({ label: "Accepted file types: pdf", type: "text" }), true);
+    assert.equal(isResumeField({ label: "Professional references", type: "file" }), false);
+    assert.equal(isResumeField({ label: "Attach professional references", type: "file" }), false);
   });
 });
 
@@ -162,6 +187,27 @@ describe("Auto-mapping Resume/CV to uploaded profile resume", () => {
       0,
       "No missing fields should remain when resume and phone are present"
     );
+  });
+
+  it("does not map a references upload to the candidate resume", () => {
+    const result = mapProfileToFields(
+      [
+        {
+          key: "references_file",
+          label: "Professional references",
+          type: "file",
+          required: true,
+          category: "custom_question",
+        },
+      ],
+      profileWithResume,
+      []
+    );
+
+    assert.equal(result.mappings[0].profileKey, null);
+    assert.equal(result.mappings[0].value, null);
+    assert.equal(result.missingFields.length, 1);
+    assert.equal(result.missingFields[0].fieldKey, "references_file");
   });
 
   it("accurately normalizes phone number regardless of formatting", () => {

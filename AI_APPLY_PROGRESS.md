@@ -19,15 +19,15 @@ Fix ONLY the AI Apply flow. Do not touch resume parsing, job matching, or manual
 
 # STACK (keep)
 Served Inngest functions (`lib/inngest/functions.ts` `functions` array):
-- `apply-run` (`job/apply.start`; v2, feature-flagged at the API adapter)
-- `detect-application-fields` (`job/application.detect`)
-- `detect-application-fields-failure`
-- `submit-job-application` (`job/application.submit`)
-- `submit-job-application-failure`
-- `sweep-orphaned-sessions` (cron `*/10`)
-Each detect/submit run uses its own Browserbase session (Stagehand + Browserbase SDK). CAPTCHA pause: `application/captcha.resolved`.
+- `apply-run` (`job/apply.start`; v2)
+- `analyzeResumeAts`
+- `sweep-orphaned-sessions` (currently disabled)
 
-`apply-to-job` / `job/apply.requested` is defined in the same file but **not served**. The v2 `apply-run` now checkpoints through `application_runs`; legacy functions remain served until Phase 6.
+The legacy detect/submit handlers remain in source but are not served. Each v2
+apply run uses a persistent Browserbase session (Stagehand + Browserbase SDK).
+CAPTCHA/login resume: `apply/human-done`.
+
+`apply-to-job` / `job/apply.requested` and the v1 detect/submit handlers are not served. The v2 `apply-run` checkpoints through `application_runs`.
 
 # HOW TO RUN TESTS
 ```
@@ -35,22 +35,87 @@ npm test              # node:test over tests/**/*.test.mjs (mostly source-inspec
 npx tsc --noEmit
 ```
 Real proof: Inngest dev `:8288` + Browserbase + `AI_APPLY_DRY_RUN=true`.
+User-run harness: `node --env-file=.env.local scripts/dev-apply-run.ts --platform workable --watch`
+(`--url` can select a specific posting). The harness refuses to run unless
+`AI_APPLY_DRY_RUN=true`.
 
 # STATUS — v2 ENGINE REDESIGN (Dec 2026)
 
-The old patched detect+submit flow is being replaced by a new LangGraph engine in
-`lib/apply/`, gated behind `APPLY_ENGINE=v2` (default `v1` until Phase 6).
-Old served functions stay registered until Phase 6.
+The old patched detect+submit flow has been replaced by the LangGraph engine in
+`lib/apply/`. New apply requests, answer resumes, and human-gate resumes dispatch
+to v2; legacy apply handlers are no longer in the served Inngest function list.
 
 | Phase | Status | Evidence |
 |---|---|---|
 | 0 Audit + Plan | done | Schema confirmed (Supabase MCP); reusable modules listed; file layout + state schema below. |
-| 1 Skeleton | done (code; migration pending) | Behavioral graph/recovery/deadline/idempotency tests pass; `npx tsc --noEmit` passes. Apply migration 020 before running v2 against the live DB. |
-| 2 Browser layer | pending | — |
-| 3 Map + Fill | pending | — |
-| 4 Pauses | pending | — |
-| 5 Submit + Confirm | pending | — |
-| 6 Switch + Cleanup | pending | — |
+| 1 Skeleton | done | Behavioral graph/recovery/deadline/idempotency tests pass; `npx tsc --noEmit` passes. Migration 020 applied to the live DB on 2026-12-07 via Supabase MCP. |
+| 2 Browser layer | done (live DRY_RUN proven) | Live Workable/Devsinc run `b6df005a` opened, classified (`apply_form`), resolved the form (8 fields), and scanned 11 controls. Reached the submit guard. |
+| 3 Map + Fill | done (live DRY_RUN proven) | Live run `b6df005a` mapped 9 fields and filled them with real profile/saved-answer values incl. the resume; `verify` freshly confirmed all 6 required fields. Root cause of the earlier verify failure (React re-rendered typed inputs to empty) fixed via the native prototype setter in `browserLayer.groundedType` + the `<select>` path in `formFillerEngine`. |
+| 4 Pauses | implemented; live answer-resume proof pending | Partial answers persist and merge; unresolved/invalid required fields remain visible; CAPTCHA/login resume events target v2. |
+| 5 Submit + Confirm | done (live DRY_RUN proven) | Fresh required-field verification precedes the final click guard. Live runs `b6df005a` and `ade82a33` reached `submit`; the DRY_RUN guard blocked the click and the runs finished `status=dry_run` with `missing_fields=[]`. Real submit results require confirmation evidence; missing evidence is never reported as success. |
+| 6 Switch + Cleanup | done (live DRY_RUN proven) | API dispatch targets v2, v1 apply handlers are unserved, terminal sessions are released, and the dev harness refuses to run unless `AI_APPLY_DRY_RUN=true`. A real guarded DRY_RUN through the harness reached `dry_run` end-to-end. |
+
+## SITUATION-AWARE PLAYBOOK (single module)
+
+- `lib/apply/playbook.ts` holds the situation-aware decision playbook as DATA
+  (the `SITUATIONS` catalog + each situation's ordered decision ladder) plus a
+  few small pure functions (`classifySituation`, `decideSituation`,
+  `formatDecisionLine`, `decisionLineFor`).
+- Before acting, a node reads the FRESH screenshot + element list and records ONE
+  timeline line: `SITUATION -> INTENT -> ACTION -> EXPECTED RESULT`.
+- Situations covered: captcha/login wall, offsite redirect, job-board listing,
+  cookie/consent overlay, answer-not-persisted (React revert), unresolved
+  required field, pause-waiting-on-human, and the dry-run submit guard.
+- Wired into `open`, `fill`, `verify`, `askUser`, and `submit`. Proven in live run
+  `ade82a33`: the `fill` and `submit` timeline lines carried the SITUATION
+  string. Behavioral cover: `tests/situation_playbook.test.mjs` (13/13).
+
+## CURRENT CONTINUATION — PARTIAL ANSWERS, CONSENT, AND PAUSE RELEASE
+
+- The answers API accepts nonempty answers incrementally, validates each field,
+  preserves already-saved answers, and only resumes automation after all
+  required fields are satisfied. Invalid answers remain visible for correction;
+  optional blank fields do not block completion. A profile resume can satisfy a
+  required resume field without asking the user to type an answer.
+- The missing-information dialog sends only supplied answers, retains invalid
+  and unanswered required fields after a partial save, and lets the server
+  decide whether resume-only completion is possible.
+- Tel values are validated by digit count while preserving the original
+  formatting, avoiding an unrelated change to candidate-provided phone display.
+- Cookie handling now selects an explicit Accept control first, only within a
+  known consent manager or detected consent container. If none exists, the
+  existing reject/dismiss paths remain available. No unrelated “accept” button
+  is clicked by the generic role-based fallback.
+- Added release-before-wait coverage to the remaining legacy 24-hour
+  missing-info pause; no active Inngest run was stopped or reset.
+- Verification at that point: focused AI Apply behavior tests **34 passed**;
+  `npx tsc --noEmit` passed. This is superseded by the latest verification below.
+- The answers API no longer requires every submitted value to be nonempty at
+  schema-parse time; blank values are ignored and required answers are checked
+  after combining persisted and incoming values. The reported “Too small:
+  expected string to have >=1 characters” message has not been reproduced
+  against the current UI/API, so live verification is still needed.
+- Full suite result **413 passed, 3 failed** is historical and superseded below.
+
+## LATEST VERIFICATION — 2026-12-08 (live DRY_RUN)
+
+- `npx tsc --noEmit`: pass.
+- `npm test`: **440 tests, 439 passed, 1 failed**. The single failure is the
+  pre-existing free-plan daily allowance assertion (expected 10, configured 5) in
+  `tests/phase6_apply_automation.test.mjs`; it is unrelated to the v2 engine.
+- LIVE DRY_RUN proven end-to-end on Workable/Devsinc
+  (`Associate Software Engineer - AI/ML`, job `413bbca9`):
+  - run `b6df005a-08e9-46e6-a078-d1d104510879` — `prepare -> open -> resolve -> scan -> map -> fill -> verify -> submit -> reflect`, final `status=dry_run`, `failure_reason=null`, `missing_fields=[]`.
+  - run `ade82a33-b398-4567-b273-88232c1fdb48` — same sequence, final `status=dry_run`; timeline carried the situation-aware playbook lines.
+  - run `756901c7-7daf-4a71-83cb-8326c1c0fcf5` — fresh re-proof on the same posting (application `756901c7`, 11-event timeline `queued -> prepare -> open -> resolve -> scan -> map -> fill -> verify -> submit -> reflect`), final `status=dry_run`, `failure_reason=null`. `fill` verified 7/9 mapped fields with 0 required unresolved; `verify` reported "Freshly verified all 6 required field(s)."; `submit` was blocked by the DRY_RUN guard. The `fill` line carried NO false situation string (the optional-skip fix holds) and `submit` carried the `dry_run_guard` SITUATION line.
+- `verify` now passes: "Freshly verified all 6 required field(s)." The earlier
+  repeated `field_not_found` at verify was a React controlled-input bug — typed
+  values were re-rendered back to empty. Fix: write via the native prototype
+  value setter and read back in a separate fresh `evaluate` (`groundedType`,
+  `<select>` path). Covered by `tests/part3_form_filling.test.mjs` (behavioural
+  React mock + negative control) and `tests/phase4_v2_verify_required.test.mjs`.
+- Submit reached the DRY_RUN guard: "Submit click blocked by the DRY_RUN guard;
+  no application was submitted." No real submission was made.
 
 ## PHASE 1 — SKELETON
 
@@ -59,20 +124,74 @@ Old served functions stay registered until Phase 6.
   `step.run`.
 - Registered `apply-run` with per-user/global concurrency, durable checkpoint
   resume, user/human wait events, timeline writes, and exactly-once credit
-  refund handling. The existing API path sends v2's stable `job/apply.start`
-  event only when `APPLY_ENGINE=v2`; v1 remains the default.
+  refund handling. The API path sends v2's stable `job/apply.start` event.
 - Hardened checkpoint and run DB operations to surface errors instead of
   treating them as empty state. Reused the existing Supabase checkpointer and
   credit RPCs.
 - Added `supabase/migrations/020_apply_v2_node_names.sql` to allow the v2 node
-  names in the existing `application_runs.current_step` constraint. It has not
-  been applied to the live database; do not run v2 until it is applied.
+  names in the existing `application_runs.current_step` constraint. Applied
+  through Supabase MCP on 2026-12-07; the live constraint was verified to
+  include the v2 node names.
 - Evidence: `node --test tests/phase1_v2_skeleton.test.mjs
   tests/part3_four_inngest_functions.test.mjs` (10/10); `npx tsc --noEmit`
   (pass). The full `npm test` run before the final fixes failed on local-HTTP
   integration and legacy UI/lifecycle assertions, as well as an obsolete test
   mock API; that mock was replaced and the focused suite passes. The full suite
   was not rerun after the fixes.
+
+## PHASE 2 — BROWSER LAYER (LIVE PAGE SCAN PROVEN; FULL DRY_RUN PENDING)
+
+- Added a v2 Browserbase session manager that reuses the existing status check,
+  2/5/10-second connection retry, Stagehand setup, session persistence, and
+  release helpers. It detaches the local connection between durable graph
+  nodes while retaining the same remote session on success; failed operations
+  release it from `finally`.
+- Wired `open`, `resolve`, and `scan` to canonical navigation, cookie dismissal,
+  page classification, the existing application-form resolver, fresh
+  observations, and the existing 600px scroll-and-scan collector.
+- Scanned controls now retain stable keys, types, required flags, options,
+  selectors, semantic categories, manual-answer protection, and iframe URL.
+  An incomplete page scan fails explicitly rather than returning a partial
+  success.
+- Focused evidence: Phase 2 browser + existing browser-layer + Browserbase
+  lifecycle + Phase 1 graph tests: **21 passed**; `npx tsc --noEmit`: pass.
+  The latest full `npm test` run: **408 passed, 3 failed** in the existing
+  stale-session UI wording, v1 `keepSessionOpen` expectation, and 5-vs-10
+  daily-allowance assertions. No focused AI Apply test failed.
+- The first live attempt after the Browserbase setup refresh opened the
+  Workable application page, resolved it as an application form, and scanned
+  **23 controls**. This exercised the checkpoint-progress recovery added after
+  an earlier run stopped between the graph checkpoint and progress-record
+  step. The run did not fill fields: map/fill/verify were still stubs at that
+  point, and the final submit guard was not reached. Its Browserbase session
+  was released.
+- The current map/fill/verify implementation post-dates that live scan and
+  therefore remains unverified against the live ATS. The posting has required
+  candidate-specific answers; do not invent values to force a run. Keep
+  `AI_APPLY_DRY_RUN=true`.
+- Not marked done: reach the final DRY_RUN submit guard with current code after
+  required answers are supplied, without performing a real submission.
+
+## PHASE 3 — MAP + FILL (IMPLEMENTED; LIVE PROOF PENDING)
+
+- `map` now combines profile data and saved answers, persists detected fields,
+  mappings, and missing fields, and leaves sensitive or unsupported fields
+  unresolved rather than guessing.
+- `fill` uses the existing grounded form engine, downloads the candidate
+  resume when a resume field is present, and records verified field values.
+  Non-resume file fields cannot be satisfied by the candidate resume, and a
+  storage path alone is not treated as proof of upload.
+- `verify` re-observes the page and checks required fields before the guarded
+  submit node. Focused map/fill/browser tests: **15 passed**; `npx tsc --noEmit`:
+  pass. These changes have not yet been exercised in a live ATS run.
+
+## PHASE 4 — PAUSES (ANSWER RESUME WIRED; LIVE PROOF PENDING)
+
+- Missing-info pauses release the retained Browserbase session. The answer API
+  saves user-provided answers before emitting the v2 resume event; the runner
+  reloads answers and resets browser state before continuing.
+- The answer-event/reopen cycle has not been validated live. Required
+  candidate-specific answers remain user-supplied; do not guess them.
 
 ## PHASE 0 — AUDIT FINDINGS
 
@@ -102,9 +221,8 @@ attempts_per_step, observations, screenshots, status, created_at, updated_at,
 summary, onboarding_done, website_url.
 
 ### Contracts to keep
-- API route `app/api/applications/route.ts` POST → sends `job/application.detect`
-  with `{applicationId, userId}`. Thin adapter re-emits `job/apply.start` when
-  `APPLY_ENGINE=v2`.
+- API route `app/api/applications/route.ts` POST → sends `job/apply.start`
+  with `{applicationId, userId}`.
 - Status values (stateMachine.ts): queued, scanning, missing_info, ready_to_fill,
   in_progress, submitted, dry_run, failed, cancelled, unsupported (+ legacy aliases).
 - Failure reasons (failure.ts): cdp_connect_failed, session_expired, captcha,
@@ -142,7 +260,7 @@ summary, onboarding_done, website_url.
   NOT wired into any served Inngest function. `application_runs` row count = 0.
 - `supabaseCheckpointer.ts` is reusable and tested (crash recovery works).
 - Decision: reuse checkpointer + state schema concepts; build a NEW graph with
-  the 11-node set. Old graph stays until Phase 6.
+  the 11-node set. The old graph remains source-only and is not served.
 
 ## FILE LAYOUT (`lib/apply/`)
 ```
@@ -154,7 +272,7 @@ lib/apply/
 ├── errors.ts             # Failure reason classification (reuse failure.ts)
 ├── events.ts             # step_log + application_events writing helpers
 ├── inngest.ts            # apply-run function + failure handler + concurrency
-├── adapter.ts            # job/application.detect -> job/apply.start (APPLY_ENGINE=v2)
+├── adapter.ts            # historical v1 -> v2 event adapter (not used after cutover)
 ├── context.ts            # Load profile, saved answers, resume signed URL
 ├── nodes/
 │   ├── prepare.ts  open.ts  resolve.ts  scan.ts  map.ts
@@ -178,7 +296,7 @@ Added fields: `pause_kind` ("none"|"missing_info"|"captcha"|"login"),
 
 ---
 
-# LEGACY STATUS (v1 flow — kept for reference until Phase 6)
+# LEGACY STATUS (historical v1 flow — not served after Phase 6 cutover)
 
 ## PART A — DESIGN DECISION: PATCH, DO NOT WIRE LANGGRAPH
 

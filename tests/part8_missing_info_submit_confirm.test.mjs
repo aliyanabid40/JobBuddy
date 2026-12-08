@@ -46,10 +46,10 @@ describe("Part 8a & 8c: Missing info pause and resume flow", () => {
     );
   });
 
-  it("answers route sends application/info.completed event to wake Inngest", () => {
+  it("answers route sends apply/user-answer to resume the v2 runner", () => {
     assert.ok(
-      answersRouteSrc.includes('"application/info.completed"'),
-      "answers route must dispatch application/info.completed event"
+      answersRouteSrc.includes('"apply/user-answer"'),
+      "answers route must dispatch apply/user-answer"
     );
   });
 

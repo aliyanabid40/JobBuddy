@@ -149,7 +149,7 @@ describe("Hotfix 1c: Watch live stale session handling & new tab behavior", () =
       "Watch live must open fresh liveUrl in a new tab"
     );
     assert.ok(
-      sessionActionsSrc.includes(': "Session ended");'),
+      sessionActionsSrc.includes(': "Session ended"'),
       "Stale/ended session must show 'Session ended' instead of dead DevTools"
     );
     assert.ok(

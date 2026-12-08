@@ -10,12 +10,16 @@ import { patchRun } from "../../applications/runs.ts";
 export async function reflectNode(state: AiApplyStateType): Promise<Partial<AiApplyStateType>> {
   const stepNo = state.step_count + 1;
 
-  // No personal data in the lesson.
-  const lesson = state.dry_run
-    ? "Dry-run completed; engine reached submit node without submitting."
-    : state.status === "success"
-      ? "Submission confirmed; playbook: follow the same node sequence."
-      : "Run did not confirm; review failure_reason and retry.";
+  // No personal data in the lesson. A failed run must never read as a dry-run
+  // success: check the failure outcome before the dry-run flag.
+  const lesson =
+    state.status === "failed"
+      ? `Run failed at ${state.current_step}; review failure_reason ${state.failure_reason ?? "unknown"}.`
+      : state.status === "success"
+        ? "Submission confirmed; playbook: follow the same node sequence."
+        : state.status === "dry_run"
+          ? "Dry-run completed; engine reached the submit node without submitting."
+          : "Run did not confirm; review failure_reason and retry.";
 
   const finalStatus = state.status === "success" ? "completed" : state.status;
 
@@ -23,6 +27,7 @@ export async function reflectNode(state: AiApplyStateType): Promise<Partial<AiAp
   if (state.run_id) {
     const patch = {
       status: finalStatus,
+      current_step: "reflect" as const,
       filled_fields: state.filled_fields,
       missing_fields: state.missing_fields,
       confirmation_evidence: state.confirmation_evidence,
@@ -31,7 +36,7 @@ export async function reflectNode(state: AiApplyStateType): Promise<Partial<AiAp
       failure_reason: state.failure_reason,
       dry_run: state.dry_run,
     };
-    await patchRun(state.run_id, patch as never);
+    await patchRun(state.run_id, patch);
   }
 
   return {

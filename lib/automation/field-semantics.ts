@@ -1,7 +1,7 @@
 import type { FieldType, SemanticCategory } from "../automation-types.ts";
 
 export function isDryRun(): boolean {
-  return process.env.AI_APPLY_DRY_RUN?.trim().toLowerCase() === "true";
+  return process.env.AI_APPLY_DRY_RUN?.trim().toLowerCase() !== "false";
 }
 
 export function inferSemanticCategory(

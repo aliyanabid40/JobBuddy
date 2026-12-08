@@ -1,11 +1,11 @@
 /**
  * @file lib/automation/dismissCookieBanner.ts
- * Privacy-first cookie consent + overlay dismissal (Phase 6, Part 2).
+ * User-directed cookie consent + overlay dismissal (Phase 6, Part 2).
  *
- * Policy order (most private first):
- *   1. Reject / decline / "necessary only" / "only essential"
- *   2. Dismiss (X / close)
- *   3. Accept — ONLY when a banner is still blocking the page
+ * Policy order:
+ *   1. Accept cookies when an explicit consent control is present
+ *   2. Reject / decline when no accept control is available
+ *   3. Dismiss (X / close)
  *
  * Never clicks "Manage / Customize / Settings", never newsletter / sign-up /
  * login controls, and never the app's own consent checkboxes. Only acts on
@@ -37,7 +37,7 @@ export const CONSENT_PATTERN_SOURCES = {
     "\\b(reject|decline|deny|refuse|necessary only|only necessary|essential only|only essential|only required)\\b",
   dismiss: "^\\s*(close|dismiss|✕|✖|×|✗|x)\\s*$",
   accept:
-    "\\b(accept all|accept cookies|accept and continue|allow all|i agree|got it|ok|okay)\\b",
+    "\\b(accept|accept all|accept cookies|accept and continue|allow all|i agree|got it|ok|okay)\\b",
   forbidden:
     "\\b(manage|customi[sz]e|settings|preferences|newsletter|subscribe|sign ?up|log ?in|register|learn more|more info)\\b",
 } as const;
@@ -90,8 +90,8 @@ function patternFor(group: keyof typeof CONSENT_PATTERN_SOURCES): RegExp {
 }
 
 /**
- * Classify a single control label. Reject wins over dismiss, dismiss over
- * accept. Forbidden labels (Manage / Settings / newsletter / ...) return null.
+ * Classify a single control label. Forbidden labels (Manage / Settings /
+ * newsletter / ...) return null.
  */
 export function classifyConsentLabel(text: string, ariaLabel = ""): ConsentAction | null {
   const visible = text.trim();
@@ -99,20 +99,20 @@ export function classifyConsentLabel(text: string, ariaLabel = ""): ConsentActio
   const combined = `${visible} ${aria}`.trim();
   if (!combined) return null;
   if (patternFor("forbidden").test(combined)) return null;
+  if (patternFor("accept").test(combined)) return "accept";
   if (patternFor("reject").test(combined)) return "reject";
   if (patternFor("dismiss").test(visible) || patternFor("dismiss").test(aria)) return "dismiss";
-  if (patternFor("accept").test(combined)) return "accept";
   return null;
 }
 
-/** Pick the most private action available across all candidates on a page. */
+/** Select an explicit acceptance control when available. */
 export function chooseConsentAction(candidates: ConsentCandidate[]): ConsentAction | null {
   const actions = candidates.map((candidate) =>
     classifyConsentLabel(candidate.text, candidate.ariaLabel ?? "")
   );
+  if (actions.includes("accept")) return "accept";
   if (actions.includes("reject")) return "reject";
   if (actions.includes("dismiss")) return "dismiss";
-  if (actions.includes("accept")) return "accept";
   return null;
 }
 
@@ -161,7 +161,13 @@ const ROLE_TEXT_PATTERNS: Record<ConsentAction, readonly RegExp[]> = {
     /\breject\b/i,
   ],
   dismiss: [/^\s*(close|dismiss|✕|✖|×|✗|x)\s*$/i],
-  accept: [/\baccept all\b/i, /\baccept cookies\b/i, /\ballow all\b/i],
+  accept: [
+    /\baccept all\b/i,
+    /\baccept cookies\b/i,
+    /\baccept and continue\b/i,
+    /\ballow all\b/i,
+    /\bi agree\b/i,
+  ],
 };
 
 async function clickKnownControl(page: Page, action: ConsentAction): Promise<boolean> {
@@ -507,10 +513,10 @@ async function captureOverlayScreenshot(page: Page): Promise<string | null> {
   }
 }
 
-async function stagehandReject(stagehand: Stagehand, page: Page): Promise<boolean> {
+async function stagehandAccept(stagehand: Stagehand, page: Page): Promise<boolean> {
   try {
     const completed = await timeAutomationCall(
-      "cookie.reject.act",
+      "cookie.accept.act",
       async (signal) => {
         if (signal.aborted) return false;
         type ActFn = (
@@ -518,18 +524,18 @@ async function stagehandReject(stagehand: Stagehand, page: Page): Promise<boolea
           options?: { timeout?: number; signal?: AbortSignal }
         ) => Promise<unknown>;
         const actPromise = (stagehand.act as unknown as ActFn)(
-          "If a cookie consent banner is visible, click ONLY the option that rejects or declines cookies, " +
-            "or 'necessary only' / 'only essential'. Never click Accept, Allow all, Manage or Customize. " +
+          "If a cookie consent banner is visible, click ONLY its explicit Accept, Accept all, Accept cookies, " +
+            "or Allow all control. Never click Manage, Customize, Settings, or any unrelated control. " +
             "If no cookie banner is visible, do nothing.",
           { timeout: LLM_FALLBACK_TIMEOUT_MS, signal }
         );
         await new Promise<void>((resolve, reject) => {
           if (signal.aborted) {
-            reject(signal.reason ?? new AutomationTimeoutError("cookie.reject.act", LLM_FALLBACK_TIMEOUT_MS));
+            reject(signal.reason ?? new AutomationTimeoutError("cookie.accept.act", LLM_FALLBACK_TIMEOUT_MS));
             return;
           }
           const onAbort = () => {
-            reject(signal.reason ?? new AutomationTimeoutError("cookie.reject.act", LLM_FALLBACK_TIMEOUT_MS));
+            reject(signal.reason ?? new AutomationTimeoutError("cookie.accept.act", LLM_FALLBACK_TIMEOUT_MS));
           };
           signal.addEventListener("abort", onAbort, { once: true });
           void actPromise.then(
@@ -558,7 +564,8 @@ async function stagehandReject(stagehand: Stagehand, page: Page): Promise<boolea
 // ─── Public entry point ─────────────────────────────────────────────────────
 
 /**
- * Dismiss a cookie/consent banner using the privacy-first order.
+ * Handle a cookie/consent banner by accepting when an explicit accept control
+ * is present, then trying reject or dismiss controls if acceptance is absent.
  * Deterministic pass (3s budget) runs first across main frame, iframes, and
  * shadow DOM; LLM act() is fallback only with real AbortSignal cancellation.
  * If the banner cannot be dismissed, continues when the form is interactive,
@@ -581,7 +588,10 @@ export async function dismissCookieBanner(
         if (Date.now() > deterministicDeadline || attempts >= MAX_ATTEMPTS) return false;
         const clicked =
           (await measureSubAction(`cookie.click_known.${action}`, () => clickKnownControl(page, action))) ||
-          (await measureSubAction(`cookie.click_role.${action}`, () => clickByRoleOrTextLocator(page, action))) ||
+          (action !== "accept" &&
+            (await measureSubAction(`cookie.click_role.${action}`, () =>
+              clickByRoleOrTextLocator(page, action)
+            ))) ||
           (await measureSubAction(`cookie.click_label.${action}`, () => clickByLabel(page, action)));
         if (!clicked) return false;
         attempts += 1;
@@ -593,12 +603,12 @@ export async function dismissCookieBanner(
         Date.now() <= deterministicDeadline &&
         (await measureSubAction("cookie.still_blocking", () => consentBannerPresent(page)));
 
-      if (await act("reject")) outcome = "rejected";
+      if (await act("accept")) outcome = "accepted";
       if (outcome === "none" && (await stillBlockingDeterministic())) {
-        if (await act("dismiss")) outcome = "dismissed";
+        if (await act("reject")) outcome = "rejected";
       }
       if (outcome === "none" && (await stillBlockingDeterministic())) {
-        if (await act("accept")) outcome = "accepted";
+        if (await act("dismiss")) outcome = "dismissed";
       }
       if (
         outcome === "none" &&
@@ -606,7 +616,7 @@ export async function dismissCookieBanner(
         (await measureSubAction("cookie.still_blocking_llm", () => consentBannerPresent(page)))
       ) {
         attempts += 1;
-        if (await stagehandReject(stagehand, page)) outcome = "rejected";
+        if (await stagehandAccept(stagehand, page)) outcome = "accepted";
       }
 
       if (outcome !== "none") {

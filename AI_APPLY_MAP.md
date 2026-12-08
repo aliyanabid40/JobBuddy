@@ -1,4 +1,64 @@
-# AI APPLY MAP (Part 0, live ground truth)
+# AI APPLY MAP (Part 0 audit + current continuation)
+
+## Current continuation update
+
+- The v2 submit node now performs a fresh required-field check and uses the
+  shared safe-submit helper. In DRY_RUN it reaches the final guard without
+  clicking Submit; real submissions continue to confirmation verification, and
+  missing proof is recorded as unconfirmed rather than success.
+- Dry-run and failure outcomes pass through reflection, final run state is
+  persisted, and terminal Browserbase sessions are released.
+- New applications, answer resumes, and CAPTCHA/login resumes now target v2.
+  Legacy apply functions remain in the source for reference but are no longer
+  registered with the Inngest server.
+- `scripts/dev-apply-run.ts` now refuses to run unless
+  `AI_APPLY_DRY_RUN=true`; the user will run the final live DRY_RUN.
+- Automated verification on 2026-12-08: TypeScript passes; full suite is
+  **416 passed, 1 failed**. The remaining failure is the existing free-plan
+  daily allowance mismatch (5 configured vs. 10 asserted), outside this v2
+  engine work.
+- No live ATS DRY_RUN was run in this coding session.
+- Partial missing-info answers are saved incrementally; persisted answers are
+  merged with each submission, and unresolved required fields remain in the
+  dialog. The API only resumes automation after completion, including
+  resume-only completion when a resume is available. The related unit tests
+  exercise multiple submissions and reject blank/false/empty checkbox values.
+- Consent controls now prefer explicit Accept within consent-scoped controls;
+  the role-based fallback cannot click an unrelated accept-labeled control.
+- The remaining legacy user-info 24-hour wait releases its detect Browserbase
+  session before suspending. The other legacy pause paths already release their
+  sessions. Existing active runs are not retroactively changed.
+- Historical focused AI Apply behavior tests: **34 passed**;
+  `npx tsc --noEmit`: pass. The full-suite result **413 passed, 3 failed** is
+  superseded by the 2026-12-08 verification above.
+- Tel validation checks 7–15 digits but retains the original phone formatting.
+  The answers API no longer requires every submitted value to be nonempty at
+  schema-parse time. The reported “Too small: expected string to have >=1
+  characters” message has not been reproduced against the current UI/API;
+  verify the live interaction before claiming it is resolved.
+
+## Latest verification update (2026-12-07, after Browserbase setup refresh)
+
+- Used the configured Supabase MCP to confirm migrations 016–019 were already
+  applied and apply migration 020 (`020_apply_v2_node_names`). The live
+  `application_runs.current_step` constraint now includes the v2 node names.
+- An initial v2 Workable attempt was blocked by Browserbase HTTP 402 quota
+  exhaustion before browser launch; its reserved credit was refunded and its
+  run row was closed. This is historical and was superseded by the refreshed
+  Browserbase setup.
+- With the refreshed setup, a v2 Workable run opened the live application page,
+  resolved the form, and scanned 23 controls. The separate Inngest progress
+  record was persisted after graph checkpoint recovery. At that time, map,
+  fill, and verify were still stubs; the run failed before field entry and
+  before the final DRY_RUN submit guard. Its Browserbase session was released.
+- Map/fill/verify and the v2 answer-resume path were implemented after that
+  scan. They pass focused behavioral tests and `npx tsc --noEmit`, but have not
+  yet been exercised in a live ATS run. The Workable form contains required
+  candidate-specific answers; do not invent them. `AI_APPLY_DRY_RUN=true`
+  remains unchanged.
+- Latest complete test suite before this continuation: **408 passed, 3 failed**. The failures remain
+  the legacy stale-session UI wording, v1 `keepSessionOpen` expectation, and
+  5-vs-10 daily allowance assertion.
 
 ## Latest verification update (2026-11-27)
 
@@ -113,7 +173,7 @@ Signed URL in submit: `supabase.storage.from("resumes").createSignedUrl(path, 30
 
 **RLS is not the cause of A** for Inngest (service-role). Anon UI `select *` simply omits missing columns; it does not 400.
 
-## 4. Events (sender vs receiver)
+## 4. Legacy event contract (historical; v2 cutover is now active)
 
 Schema: `lib/inngest/events.ts` (camelCase `applicationId`, `userId`). **No `application_id` snake_case in Inngest payloads.**
 

@@ -1,6 +1,6 @@
 /**
  * @file tests/phase6_cookie_banner.test.mjs
- * Unit tests for the privacy-first cookie banner dismissal policy (Part 2).
+ * Unit tests for cookie banner action selection (Part 2).
  */
 
 import { describe, it } from "node:test";
@@ -12,12 +12,13 @@ import {
   cookieBannerTimelineMessage,
 } from "../lib/automation/dismissCookieBanner.ts";
 
-describe("cookie banner: privacy-first classification", () => {
+describe("cookie banner: explicit acceptance", () => {
   it("classifies reject, dismiss and accept labels", () => {
     assert.equal(classifyConsentLabel("Reject all"), "reject");
     assert.equal(classifyConsentLabel("Decline"), "reject");
     assert.equal(classifyConsentLabel("Necessary only"), "reject");
     assert.equal(classifyConsentLabel("Only essential"), "reject");
+    assert.equal(classifyConsentLabel("Accept"), "accept");
     assert.equal(classifyConsentLabel("Accept all cookies"), "accept");
     assert.equal(classifyConsentLabel("Allow all", "Accept"), "accept");
     assert.equal(classifyConsentLabel("", "Close"), "dismiss");
@@ -32,25 +33,25 @@ describe("cookie banner: privacy-first classification", () => {
     assert.equal(classifyConsentLabel("Learn more"), null);
   });
 
-  it("prefers reject over dismiss and accept", () => {
+  it("prefers accept over reject and dismiss", () => {
     assert.equal(
       chooseConsentAction([
         { text: "Accept all" },
         { text: "Manage settings" },
         { text: "Reject all" },
       ]),
+      "accept"
+    );
+  });
+
+  it("uses reject when no accept control exists", () => {
+    assert.equal(
+      chooseConsentAction([{ text: "Reject all" }, { text: "", ariaLabel: "Close" }]),
       "reject"
     );
   });
 
-  it("prefers dismiss over accept when no reject exists", () => {
-    assert.equal(
-      chooseConsentAction([{ text: "Accept all" }, { text: "", ariaLabel: "Close" }]),
-      "dismiss"
-    );
-  });
-
-  it("accepts only when nothing more private is available", () => {
+  it("accepts explicit acceptance and safely returns null without consent controls", () => {
     assert.equal(chooseConsentAction([{ text: "Accept all cookies" }]), "accept");
     assert.equal(chooseConsentAction([{ text: "Manage settings" }]), null);
     assert.equal(chooseConsentAction([]), null);

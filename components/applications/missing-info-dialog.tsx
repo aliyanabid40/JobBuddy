@@ -32,7 +32,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/components/ui/toast";
 import { SmartText } from "@/components/ui/smart-text";
-import { isSensitiveField, isResumeField, sanitizeFieldLabel } from "@/lib/applications/mapProfileToFields";
+import {
+  getFieldDisplayLabel,
+  isSensitiveField,
+  isResumeField,
+} from "@/lib/applications/mapProfileToFields";
+import { hasUserProvidedAnswer } from "@/lib/applications/answer-validation";
 import type { FieldMapping } from "@/lib/automation-types";
 import { shortenJobTitle } from "@/lib/text/smartText";
 
@@ -74,6 +79,7 @@ export function MissingInfoDialog({
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>(() =>
     makeInitialAnswers(missingFields)
   );
+  const [activeMissingFields, setActiveMissingFields] = useState(missingFields);
   const [remember, setRemember] = useState(true);
   const [loadingSuggestions, setLoadingSuggestions] = useState<Record<string, boolean>>({});
   const [suggestedFields, setSuggestedFields] = useState<Set<string>>(new Set());
@@ -96,6 +102,7 @@ export function MissingInfoDialog({
 
   const handleDialogOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
+      setActiveMissingFields(missingFields);
       setAnswers(makeInitialAnswers(missingFields));
       setValidationErrors({});
       setSaveSuccess(false);
@@ -145,43 +152,9 @@ export function MissingInfoDialog({
   };
 
   const handleSaveAndContinue = async () => {
-    if (missingFields.length === 0) {
+    if (activeMissingFields.length === 0) {
       onOpenChange(false);
       onSaved?.();
-      return;
-    }
-
-    // Validate that all required fields have values
-    const errors: Record<string, string> = {};
-    for (const field of missingFields) {
-      const isResume = isResumeField({
-        label: field.label,
-        type: field.fieldType,
-        category: field.category,
-      });
-
-      if (field.required && !isResume) {
-        const val = answers[field.fieldKey];
-        if (
-          val === undefined ||
-          val === null ||
-          (typeof val === "string" && !val.trim()) ||
-          (Array.isArray(val) && val.length === 0) ||
-          (val === false && field.fieldType === "checkbox")
-        ) {
-          errors[field.fieldKey] = "This question is required.";
-        }
-      }
-    }
-
-    if (Object.keys(errors).length > 0) {
-      setValidationErrors(errors);
-      setSaveError("Please answer all required questions before continuing.");
-      toast.add({
-        type: "error",
-        title: "Required answers missing",
-        description: "Please answer all required questions marked with *.",
-      });
       return;
     }
 
@@ -190,7 +163,7 @@ export function MissingInfoDialog({
     try {
       // Resume/CV fields are handled automatically from the user's uploaded resume —
       // never include them in the user-answer payload sent to the server.
-      const nonResumeFields = missingFields.filter(
+      const nonResumeFields = activeMissingFields.filter(
         (field) =>
           !isResumeField({
             label: field.label,
@@ -198,18 +171,20 @@ export function MissingInfoDialog({
             category: field.category,
           })
       );
-      const payloadAnswers = nonResumeFields.map((field) => {
-        const currentVal = answers[field.fieldKey];
-        const finalValue = currentVal ?? "";
-
-        return {
+      const payloadAnswers = nonResumeFields
+        .filter((field) =>
+          hasUserProvidedAnswer(answers[field.fieldKey], field.fieldType)
+        )
+        .map((field) => {
+          const currentVal = answers[field.fieldKey];
+          return {
           fieldKey: field.fieldKey,
-          label: field.label,
+          label: getFieldDisplayLabel(field.fieldKey, field.label),
           category: field.category ?? null,
           fieldType: field.fieldType,
-          value: finalValue,
+          value: currentVal ?? "",
         };
-      });
+        });
 
       const res = await fetch(`/api/applications/${applicationId}/answers`, {
         method: "POST",
@@ -222,6 +197,26 @@ export function MissingInfoDialog({
 
       const data = await res.json();
       if (res.ok && data.ok) {
+        if (data.complete === false) {
+          const remainingKeys = new Set<string>(data.remainingFieldKeys ?? []);
+          const remainingFields = activeMissingFields.filter((field) =>
+            remainingKeys.has(field.fieldKey)
+          );
+          setActiveMissingFields(remainingFields);
+          setAnswers((previous) =>
+            Object.fromEntries(
+              remainingFields.map((field) => [field.fieldKey, previous[field.fieldKey] ?? ""])
+            )
+          );
+          setValidationErrors(data.invalidAnswers ?? {});
+          toast.add({
+            type: "success",
+            title: "Answers saved",
+            description: `${data.remainingCount} required answer(s) remain. Your saved answers were kept.`,
+          });
+          return;
+        }
+
         setSaveSuccess(true);
         toast.add({
           type: "success",
@@ -234,6 +229,7 @@ export function MissingInfoDialog({
         }, 800);
       } else {
         const errorMessage = data.error || "Please try again.";
+        if (data.invalidAnswers) setValidationErrors(data.invalidAnswers);
         setSaveError(errorMessage);
         toast.add({
           type: "error",
@@ -273,19 +269,19 @@ export function MissingInfoDialog({
 
         {/* Scrollable Form Body */}
         <div className="box-border min-h-0 w-full min-w-0 flex-1 space-y-6 overflow-y-auto overflow-x-hidden">
-          {missingFields.length === 0 ? (
+          {activeMissingFields.length === 0 ? (
             <div className="text-center py-8 text-xs text-muted-foreground">
               No additional answers needed for this application.
             </div>
           ) : (
-            missingFields.map((field) => {
+            activeMissingFields.map((field) => {
               const value = answers[field.fieldKey];
               const inputId = `missing-${field.fieldKey.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
               const hasChoiceOptions =
                 (field.fieldType === "radio" && Boolean(field.options && field.options.length > 0)) ||
                 (field.fieldType === "checkbox" && Boolean(field.options && field.options.length > 1));
               const labelTargetId = hasChoiceOptions ? `${inputId}-0` : inputId;
-              const displayLabel = sanitizeFieldLabel(field.label) || field.fieldKey || "Unnamed field";
+              const displayLabel = getFieldDisplayLabel(field.fieldKey, field.label);
               const isSensitive = isSensitiveField(field.label, field.category);
               const error = validationErrors[field.fieldKey];
               const isTextLike =
@@ -500,7 +496,7 @@ export function MissingInfoDialog({
                       aria-describedby={error ? `${inputId}-error` : undefined}
                       value={typeof value === "string" ? value : ""}
                       onChange={(e) => handleInputChange(field.fieldKey, e.target.value)}
-                      placeholder={`Enter ${sanitizeFieldLabel(field.label).toLowerCase()}...`}
+                      placeholder={`Enter ${displayLabel.toLowerCase()}...`}
                       className="text-xs rounded-lg border-border bg-muted/40 focus:bg-card h-9"
                     />
                   ) : null}
@@ -540,7 +536,7 @@ export function MissingInfoDialog({
           </p>
         )}
         <DialogFooter className="box-border flex w-full min-w-0 shrink-0 flex-col-reverse flex-wrap items-stretch justify-end gap-3 border-t border-border bg-card pt-4 sm:flex-row sm:items-center">
-          {missingFields.length === 0 ? (
+          {activeMissingFields.length === 0 ? (
             <Button
               type="button"
               onClick={() => onOpenChange(false)}

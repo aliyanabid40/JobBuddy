@@ -1,13 +1,13 @@
 /**
  * @file scripts/dev-apply-run.ts
- * Dev harness that drives ONE real AI Apply run without the user's browser.
+ * Dev harness that drives ONE end-to-end v2 DRY_RUN without the user's browser.
  *
  * It mirrors what app/api/applications/route.ts does on POST:
  *   1. pick an existing job from jobs_cache (a specific posting, not a board),
  *   2. insert a fresh job_applications row via the service-role client,
  *   3. reserve a credit through the same RPC the API route uses,
  *   4. insert the "queued" timeline event,
- *   5. send the job/application.detect event to the local Inngest dev server.
+ *   5. send the v2 job/apply.start event to the local Inngest dev server.
  *
  * Run:
  *   node --env-file=.env.local scripts/dev-apply-run.ts
@@ -16,8 +16,7 @@
  *   node --env-file=.env.local scripts/dev-apply-run.ts --url <job url>
  *   node --env-file=.env.local scripts/dev-apply-run.ts --watch
  *
- * Dry run is enforced by AI_APPLY_DRY_RUN in .env.local; this script never
- * changes it and never disables the submit guard.
+ * This harness refuses to run unless AI_APPLY_DRY_RUN=true.
  */
 
 import { createClient } from "@supabase/supabase-js";
@@ -27,6 +26,13 @@ import { ApplyStartEvent } from "../lib/inngest/events.ts";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const DRY_RUN_ENABLED =
+  process.env.AI_APPLY_DRY_RUN?.trim().toLowerCase() === "true";
+
+if (!DRY_RUN_ENABLED) {
+  console.error("Refusing to run: set AI_APPLY_DRY_RUN=true before using this harness.");
+  process.exit(1);
+}
 
 if (!SUPABASE_URL || !SERVICE_ROLE) {
   console.error("Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in env.");
@@ -89,7 +95,7 @@ async function creditsFor(userId: string) {
 }
 
 /**
- * Resume a run paused on a CAPTCHA by sending application/captcha.resolved,
+ * Resume a run paused on a CAPTCHA by sending apply/human-done,
  * mirroring app/api/applications/[id]/captcha-resume/route.ts with the
  * service-role client (no browser auth needed).
  *   node --env-file=.env.local scripts/dev-apply-run.ts --resume <applicationId>
@@ -115,13 +121,12 @@ async function resumeCaptcha() {
       status_message: "Resuming automation after CAPTCHA check...",
     })
     .eq("id", applicationId);
-  const useV2 = process.env.APPLY_ENGINE?.trim().toLowerCase() === "v2";
   const res = await inngest.send({
-    id: `${useV2 ? "human-done" : "captcha-resume"}-${applicationId}-${Date.now()}`,
-    name: useV2 ? "apply/human-done" : "application/captcha.resolved",
+    id: `human-done-${applicationId}-${Date.now()}`,
+    name: "apply/human-done",
     data: { applicationId, userId: app.user_id },
   });
-  console.log(`${useV2 ? "human-done" : "captcha resume"} sent:`, JSON.stringify(res));
+  console.log("human-done sent:", JSON.stringify(res));
   console.log("APPLICATION_ID=" + applicationId);
 }
 
@@ -186,23 +191,13 @@ async function main() {
     metadata: { platform, harness: true },
   });
 
-  const useV2 = process.env.APPLY_ENGINE?.trim().toLowerCase() === "v2";
-  let sendResult;
-  if (useV2) {
-    const event = ApplyStartEvent.create({ applicationId, userId });
-    await event.validate();
-    sendResult = await inngest.send({
-      id: applyStartEventId(applicationId),
-      name: event.name,
-      data: event.data,
-    });
-  } else {
-    sendResult = await inngest.send({
-      id: `detect-${applicationId}`,
-      name: "job/application.detect",
-      data: { applicationId, userId },
-    });
-  }
+  const event = ApplyStartEvent.create({ applicationId, userId });
+  await event.validate();
+  const sendResult = await inngest.send({
+    id: applyStartEventId(applicationId),
+    name: event.name,
+    data: event.data,
+  });
   console.log("inngest send:", JSON.stringify(sendResult));
 
   const watch = process.argv.includes("--watch");

@@ -27,37 +27,31 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
 
-// ─── 5a: detectApplicationFields session configuration ───────────────────────
+// ─── 5a: served v2 runner lifecycle ──────────────────────────────────────────
 
-describe("Part 5a: detectApplicationFields session configuration", () => {
+describe("Part 5a: v2 runner registration and terminal cleanup", () => {
   const functionsSrc = fs.readFileSync(
     path.join(root, "lib", "inngest", "functions.ts"),
     "utf-8"
   );
 
-  it("detectApplicationFields configures keepSessionOpen: false", () => {
-    // Locate detectApplicationFields definition
-    const detectStart = functionsSrc.indexOf("export const detectApplicationFields");
-    assert.ok(detectStart > 0, "detectApplicationFields must be exported");
-
-    const detectFnBody = functionsSrc.slice(detectStart, detectStart + 4000);
-    assert.ok(
-      detectFnBody.includes("keepSessionOpen: false"),
-      "detectApplicationFields must set keepSessionOpen: false to guarantee session release in finally"
-    );
-  });
-
-  it("browser.ts cleanupSession is called in finally when keepSessionOpen: false", () => {
-    const browserSrc = fs.readFileSync(
-      path.join(root, "lib", "automation", "browser.ts"),
+  it("serves v2 and releases its Browserbase session at terminal completion", () => {
+    const applySrc = fs.readFileSync(
+      path.join(root, "lib", "apply", "inngest.ts"),
       "utf-8"
     );
-    // Option 1 (CAPTCHA pause) extended the condition with `&& !isCaptchaPause`
-    // so that the session is kept RUNNING when the user must solve a CAPTCHA.
+    const exportMatch = functionsSrc.match(/export const functions = \[([\s\S]*?)\];/);
+    assert.ok(exportMatch, "functions.ts must export the served function list");
     assert.ok(
-      browserSrc.includes("!options.keepSessionOpen || operationError") &&
-        browserSrc.includes("isCaptchaPause"),
-      "cleanupSession must run in finally when keepSessionOpen is false or error occurred"
+      exportMatch[1].includes("applyRun") &&
+        !exportMatch[1].includes("detectApplicationFields") &&
+        !exportMatch[1].includes("submitJobApplication"),
+      "only the v2 apply handler should be served for new applications"
+    );
+    assert.ok(
+      applySrc.includes("finally") &&
+        applySrc.includes("releaseApplyBrowserSession(state.browserbase_session_id)"),
+      "v2 must release its retained Browserbase session when a run ends"
     );
   });
 });

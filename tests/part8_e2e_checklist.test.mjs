@@ -212,7 +212,14 @@ const mockProfile = {
   },
 };
 
-test("Part 8a: Full E2E mock Greenhouse run (scroll-scan -> fill -> interrupt -> resume -> submit -> confirm -> playbook)", async () => {
+test("Part 8a: Full E2E mock Greenhouse run (scroll-scan -> fill -> interrupt -> resume -> submit -> confirm -> playbook)", async (t) => {
+  const previousDryRun = process.env.AI_APPLY_DRY_RUN;
+  process.env.AI_APPLY_DRY_RUN = "false";
+  t.after(() => {
+    if (previousDryRun === undefined) delete process.env.AI_APPLY_DRY_RUN;
+    else process.env.AI_APPLY_DRY_RUN = previousDryRun;
+  });
+
   const page = createMockAtsPage();
   const runStore = createInMemoryRunStore();
   const playbookStore = createInMemoryPlaybookStore();

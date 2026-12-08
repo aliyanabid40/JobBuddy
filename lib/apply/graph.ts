@@ -129,13 +129,17 @@ function withRunLimits(
  *  - terminal nodes -> END
  */
 export function routeAfter(state: AiApplyStateType): ApplyNodeName | typeof END {
+  if (state.current_step === "reflect") return END;
+
   // Terminal failure -> reflect to close cleanly.
   if (state.status === "failed") {
-    return state.current_step === "reflect" ? END : "reflect";
+    return "reflect";
+  }
+  if (state.status === "dry_run") {
+    return "reflect";
   }
   if (
     state.status === "completed" ||
-    state.status === "dry_run" ||
     state.status === "cancelled"
   ) {
     return END;
@@ -164,8 +168,6 @@ export function routeAfter(state: AiApplyStateType): ApplyNodeName | typeof END 
       return "confirm";
     case "confirm":
       return "reflect";
-    case "reflect":
-      return END;
     default:
       return END;
   }

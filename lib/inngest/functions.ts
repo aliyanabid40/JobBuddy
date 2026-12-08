@@ -1101,6 +1101,14 @@ export const applyToJob = inngest.createFunction(
         );
       });
 
+      const sessionToRelease = activeSessionId;
+      if (sessionToRelease) {
+        await step.run(`release-session-before-late-info-${pass + 1}`, async () => {
+          await releaseBrowserbaseSessionById(sessionToRelease);
+        });
+        activeSessionId = null;
+      }
+
       const lateAnswers = await step.waitForEvent(`wait-for-late-info-${pass + 1}`, {
         event: InfoCompletedEvent.event,
         timeout: "24h",
@@ -1787,6 +1795,14 @@ export const detectApplicationFields = inngest.createFunction(
     const hasMissing = mapped.missingFields.length > 0;
 
     if (hasMissing) {
+      const sessionToRelease = activeDetectSessionId;
+      if (sessionToRelease) {
+        await step.run("release-session-before-user-info", async () => {
+          await releaseBrowserbaseSessionById(sessionToRelease);
+        });
+        activeDetectSessionId = null;
+      }
+
       const completed = await step.waitForEvent("wait-for-user-info", {
         event: InfoCompletedEvent.event,
         timeout: "24h",
@@ -2139,6 +2155,14 @@ export const submitJobApplication = inngest.createFunction(
           }
         );
 
+        const sessionToRelease = activeSubmitSessionId;
+        if (sessionToRelease) {
+          await step.run(`release-submit-session-before-late-info-${pass}`, async () => {
+            await releaseBrowserbaseSessionById(sessionToRelease);
+          });
+          activeSubmitSessionId = null;
+        }
+
         const lateAnswers = await step.waitForEvent(`wait-for-late-info-${pass}`, {
           event: InfoCompletedEvent.event,
           timeout: "24h",
@@ -2161,7 +2185,6 @@ export const submitJobApplication = inngest.createFunction(
             applicationId,
             userId,
             pass: pass + 1,
-            ...(activeSubmitSessionId ? { resumeSessionId: activeSubmitSessionId } : {}),
           }),
         });
 
@@ -2306,10 +2329,6 @@ export const analyzeResumeAts = inngest.createFunction(
 
 /** Functions served by app/api/inngest/route.ts. */
 export const functions = [
-  detectApplicationFields,
-  detectApplicationFieldsFailure,
-  submitJobApplication,
-  submitJobApplicationFailure,
   // temporarily disabled, re-enable before production: sweepOrphanedSessions,
   analyzeResumeAts,
   applyRun,

@@ -149,10 +149,20 @@ export async function preSubmitVerifyRequiredFields(
     const normLabel = field.label.trim().toLowerCase();
     const normKey = field.key.trim().toLowerCase();
 
+    const optionSelectors = field.radioOptionSelectors?.map(
+      (option) => option.selector
+    );
     const matched = observation.elements.filter((el) => {
+      if (
+        optionSelectors?.length &&
+        el.selector !== null &&
+        optionSelectors.includes(el.selector)
+      ) {
+        return true;
+      }
       if (field.selector && el.selector === field.selector) return true;
       if (el.name && el.name.toLowerCase() === normKey) return true;
-      if (el.label && el.label.toLowerCase().includes(normLabel)) return true;
+      if (normLabel && el.label && el.label.toLowerCase().includes(normLabel)) return true;
       return false;
     });
 
@@ -161,12 +171,10 @@ export async function preSubmitVerifyRequiredFields(
       continue;
     }
 
-    const isSatisfied = matched.some((el) => {
-      if (el.type === "checkbox" || el.type === "radio") {
-        return el.checked;
-      }
-      return Boolean(el.value && el.value.trim().length > 0);
-    });
+    const isSatisfied =
+      field.type === "radio" || field.type === "checkbox"
+        ? matched.some((el) => el.checked)
+        : matched.some((el) => Boolean(el.value && el.value.trim().length > 0));
 
     if (!isSatisfied) {
       missingInDom.push(field.label || field.key);
@@ -195,9 +203,9 @@ export async function extractConfirmationEvidence(
   postSubmitObservation: PageObservation,
   preSubmitUrl: string
 ): Promise<ConfirmationEvidence | null> {
-  const bodyText = await page
-    .evaluate(() => document.body?.innerText || document.body?.textContent || "")
-    .catch(() => "");
+  const bodyText = await page.evaluate(
+    () => document.body?.innerText || document.body?.textContent || ""
+  );
 
   const textMatch = bodyText.match(CONFIRMATION_TEXT_REGEX);
   const refMatch = bodyText.match(REFERENCE_NUMBER_REGEX);
@@ -271,10 +279,7 @@ export async function safeSubmitAndConfirm(
   }
 
   const preSubmitUrl = preSubmitCheck.observation.url;
-  const target: ElementTarget = options.submitTarget ?? {
-    text: "Submit",
-    role: "button",
-  };
+  const target: ElementTarget = options.submitTarget ?? { text: "Submit" };
 
   // Hard DRY_RUN gate: throw at the click itself.
   assertSubmitClickAllowed();
@@ -291,6 +296,7 @@ export async function safeSubmitAndConfirm(
     };
   }
 
+  await page.waitForTimeout?.(1000);
   const postSubmitObservation = await observePageState(page, { captureScreenshot: true });
   const evidence = await extractConfirmationEvidence(page, postSubmitObservation, preSubmitUrl);
 

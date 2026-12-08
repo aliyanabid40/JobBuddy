@@ -67,8 +67,11 @@ export function sanitizeFieldLabel(rawLabel: string): string {
 
 /** Check if a field represents a resume/CV upload. */
 export function isResumeField(field: { label?: string; type?: string; category?: string | null }): boolean {
-  if (field.type === "file" || field.category === "resume") return true;
-  if (field.label && RESUME_PATTERN.test(field.label)) return true;
+  if (field.category === "resume") return true;
+  if (field.label && /\b(resume|cv|curriculum vitae)\b/i.test(field.label)) return true;
+  if (field.type !== "file" && field.label && /\b(attach|accepted file types)\b/i.test(field.label)) {
+    return true;
+  }
   return false;
 }
 
@@ -475,9 +478,12 @@ export function mapDetectedFieldsToProfile(
     missingFields: mappings.filter((mapping) => {
       if (mapping.status !== "missing") return false;
       const isResume =
-        mapping.fieldType === "file" ||
         mapping.profileKey === "resume" ||
-        RESUME_PATTERN.test(mapping.label);
+        isResumeField({
+          label: mapping.label,
+          type: mapping.fieldType,
+          category: mapping.category,
+        });
       if (isResume && profileSnapshot.resume) {
         return false;
       }

@@ -456,10 +456,18 @@ export async function locateGroundedElement(
 ): Promise<{ found: boolean; selector: string | null; tag: string | null; label: string | null }> {
   return page.evaluate((t) => {
     const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+    // Mirrors scan.ts `toFieldKey`: scanned keys are slugs of the DOM name, so a
+    // raw name/label fallback must slug-compare or it misses e.g. "firstName".
+    const slug = (s: string) =>
+      s.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "").toLowerCase();
     let match: HTMLElement | null = null;
+    // A passed selector may be stale after an ATS re-render; only trust it when
+    // it actually resolves, otherwise fall back and recompute a fresh selector.
+    let selectorMatched = false;
 
     if (t.selector) {
       match = document.querySelector<HTMLElement>(t.selector);
+      selectorMatched = Boolean(match);
     }
 
     if (!match) {
@@ -472,7 +480,8 @@ export async function locateGroundedElement(
       for (const el of candidates) {
         const role = el.getAttribute("role");
         if (t.role && role !== t.role) continue;
-        if (t.name && el.getAttribute("name") === t.name) {
+        const elName = el.getAttribute("name");
+        if (t.name && elName && (elName === t.name || slug(elName) === slug(t.name))) {
           match = el;
           break;
         }
@@ -507,7 +516,7 @@ export async function locateGroundedElement(
     const name = match.getAttribute("name");
     const tag = match.tagName.toLowerCase();
     const resolvedSelector =
-      t.selector ||
+      (selectorMatched && t.selector ? t.selector : null) ||
       (id ? `#${CSS.escape(id)}` : name ? `${tag}[name="${CSS.escape(name)}"]` : null);
 
     return {
@@ -517,6 +526,85 @@ export async function locateGroundedElement(
       label: match.getAttribute("aria-label") || match.textContent?.trim() || name || null,
     };
   }, target);
+}
+
+export interface GroundedFieldProbe {
+  selector?: string | null;
+  label: string;
+  /** Scanned field key, reused as the DOM `name` fallback. */
+  key: string;
+  type: string;
+  radioOptionSelectors?: readonly { label: string; selector: string }[];
+}
+
+export interface GroundedFieldState {
+  found: boolean;
+  filled: boolean;
+  value: string | null;
+}
+
+/**
+ * Read back the CURRENT on-page state of a form field using the SAME grounded,
+ * multi-strategy locator the filler uses (selector -> name -> label). Verification
+ * must never trust a previously captured key/selector alone: ATS pages often
+ * generate new ids or re-render, so exact equality on a stale selector produces
+ * false "not filled" results.
+ */
+export async function probeGroundedFieldState(
+  page: ObservablePage,
+  field: GroundedFieldProbe
+): Promise<GroundedFieldState> {
+  if (field.type === "radio" && field.radioOptionSelectors?.length) {
+    const selectors = field.radioOptionSelectors.map((option) => option.selector);
+    return page.evaluate<GroundedFieldState, string[]>((optionSelectors) => {
+      for (const sel of optionSelectors) {
+        const el = document.querySelector<HTMLInputElement>(sel);
+        const control =
+          el ?? (document.querySelector(sel)?.closest("label")?.querySelector("input") ?? null);
+        if (control?.checked) {
+          return { found: true, filled: true, value: control.value || "on" };
+        }
+      }
+      return { found: true, filled: false, value: null };
+    }, selectors);
+  }
+
+  const located = await locateGroundedElement(page, {
+    selector: field.selector ?? null,
+    label: field.label,
+    name: field.key,
+  });
+  if (!located.found || !located.selector) {
+    return { found: false, filled: false, value: null };
+  }
+
+  return page.evaluate<GroundedFieldState, string>((sel) => {
+    const el = document.querySelector<HTMLInputElement>(sel);
+    if (!el) return { found: false, filled: false, value: null };
+    const tag = el.tagName.toLowerCase();
+    if (el.type === "file") {
+      const files = el.files;
+      const count = files ? files.length : 0;
+      return {
+        found: true,
+        filled: count > 0,
+        value: count > 0 && files ? files[0].name : null,
+      };
+    }
+    if (el.type === "checkbox" || el.type === "radio") {
+      return {
+        found: true,
+        filled: Boolean(el.checked),
+        value: el.checked ? el.value || "on" : null,
+      };
+    }
+    if (tag === "select") {
+      const value = (el as unknown as HTMLSelectElement).value ?? "";
+      return { found: true, filled: value.trim().length > 0, value };
+    }
+    const value = el.value ?? "";
+    return { found: true, filled: value.trim().length > 0, value };
+  }, located.selector);
 }
 
 /**
@@ -580,12 +668,12 @@ export async function groundedType(
     };
   }
 
-  const setAndReadBack = async (
+  const typeInto = async (
     selector: string,
     val: string,
     clickFirst: boolean
   ): Promise<string | null> => {
-    return page.evaluate(
+    const set = await page.evaluate(
       ({ sel, text, click }) => {
         const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(sel);
         if (!el) return null;
@@ -593,17 +681,42 @@ export async function groundedType(
           el.click();
         }
         el.focus?.();
-        el.value = text;
+        // React (and other controlled frameworks) attach a value tracker to the
+        // input INSTANCE, so a naive `el.value = text` updates the tracker too and
+        // the dispatched input event is treated as "no change" -> React re-renders
+        // the field back to its (empty) state. Writing through the PROTOTYPE setter
+        // bypasses the tracker so the change is observed.
+        const proto =
+          el.tagName === "TEXTAREA" && typeof HTMLTextAreaElement !== "undefined"
+            ? HTMLTextAreaElement.prototype
+            : typeof HTMLInputElement !== "undefined"
+              ? HTMLInputElement.prototype
+              : null;
+        const setter = proto
+          ? Object.getOwnPropertyDescriptor(proto, "value")?.set
+          : undefined;
+        if (setter) {
+          setter.call(el, text);
+        } else {
+          el.value = text;
+        }
         el.dispatchEvent(new Event("input", { bubbles: true }));
         el.dispatchEvent(new Event("change", { bubbles: true }));
         return el.value;
       },
       { sel: selector, text: val, click: clickFirst }
     );
+    if (set === null) return null;
+    // Read back in a FRESH evaluate: a controlled input that ignores the write
+    // reverts on re-render, so the true state is only visible after the tick.
+    return page.evaluate((sel) => {
+      const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(sel);
+      return el ? el.value : null;
+    }, selector);
   };
 
   // Attempt 1: direct type + read back
-  const firstRead = await setAndReadBack(located.selector, value, false);
+  const firstRead = await typeInto(located.selector, value, false);
   if (firstRead !== null && normalizeText(firstRead) === normalizeText(value)) {
     const observation = await observePageState(page);
     return {
@@ -616,7 +729,7 @@ export async function groundedType(
   }
 
   // Attempt 2 (Rule 3): retry once with click-first-then-type
-  const secondRead = await setAndReadBack(located.selector, value, true);
+  const secondRead = await typeInto(located.selector, value, true);
   const observation = await observePageState(page);
   const matched =
     secondRead !== null && normalizeText(secondRead) === normalizeText(value);

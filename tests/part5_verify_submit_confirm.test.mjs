@@ -93,7 +93,6 @@ function createSubmitMockPage(config = {}) {
         getAttribute(k) {
           if (k === "id") return "submit_btn";
           if (k === "type") return "submit";
-          if (k === "role") return "button";
           return null;
         },
         hasAttribute() {
@@ -229,34 +228,41 @@ test("Part 5c: DRY_RUN=true verifies all required fields and never clicks final 
 });
 
 test("Part 5d: DRY_RUN=false returns unconfirmed without proof and success with confirmation proof", async () => {
-  // Without confirmation proof -> "unconfirmed"
-  const unconfirmedPage = createSubmitMockPage({
-    postSubmitBodyText: "Application form reloaded.",
-    postSubmitUrl: "https://jobs.example.test/apply/500",
-  });
-  const unconfirmedRes = await safeSubmitAndConfirm(unconfirmedPage, {
-    requiredFields: [
-      { key: "full_name", label: "Full Name", type: "text", required: true, selector: "#full_name" },
-    ],
-    dryRun: false,
-  });
+  const previous = process.env.AI_APPLY_DRY_RUN;
+  process.env.AI_APPLY_DRY_RUN = "false";
+  try {
+    // Without confirmation proof -> "unconfirmed"
+    const unconfirmedPage = createSubmitMockPage({
+      postSubmitBodyText: "Application form reloaded.",
+      postSubmitUrl: "https://jobs.example.test/apply/500",
+    });
+    const unconfirmedRes = await safeSubmitAndConfirm(unconfirmedPage, {
+      requiredFields: [
+        { key: "full_name", label: "Full Name", type: "text", required: true, selector: "#full_name" },
+      ],
+      dryRun: false,
+    });
 
-  assert.equal(unconfirmedRes.submitted, true);
-  assert.equal(unconfirmedRes.status, "unconfirmed");
-  assert.equal(unconfirmedRes.evidence, null);
+    assert.equal(unconfirmedRes.submitted, true);
+    assert.equal(unconfirmedRes.status, "unconfirmed");
+    assert.equal(unconfirmedRes.evidence, null);
 
-  // With confirmation text + reference number -> "success"
-  const confirmedPage = createSubmitMockPage();
-  const confirmedRes = await safeSubmitAndConfirm(confirmedPage, {
-    requiredFields: [
-      { key: "full_name", label: "Full Name", type: "text", required: true, selector: "#full_name" },
-    ],
-    dryRun: false,
-  });
+    // With confirmation text + reference number -> "success"
+    const confirmedPage = createSubmitMockPage();
+    const confirmedRes = await safeSubmitAndConfirm(confirmedPage, {
+      requiredFields: [
+        { key: "full_name", label: "Full Name", type: "text", required: true, selector: "#full_name" },
+      ],
+      dryRun: false,
+    });
 
-  assert.equal(confirmedRes.submitted, true);
-  assert.equal(confirmedRes.status, "success");
-  assert.ok(confirmedRes.evidence?.confirmation_text);
-  assert.equal(confirmedRes.evidence?.reference_number, "JB-994821");
-  assert.ok(confirmedRes.evidence?.screenshot_ref);
+    assert.equal(confirmedRes.submitted, true);
+    assert.equal(confirmedRes.status, "success");
+    assert.ok(confirmedRes.evidence?.confirmation_text);
+    assert.equal(confirmedRes.evidence?.reference_number, "JB-994821");
+    assert.ok(confirmedRes.evidence?.screenshot_ref);
+  } finally {
+    if (previous === undefined) delete process.env.AI_APPLY_DRY_RUN;
+    else process.env.AI_APPLY_DRY_RUN = previous;
+  }
 });

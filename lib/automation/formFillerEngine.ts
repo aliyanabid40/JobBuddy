@@ -11,6 +11,7 @@
 import {
   mapProfileToFields,
   isSensitiveField,
+  isResumeField,
   normalize,
 } from "../applications/mapProfileToFields.ts";
 import {
@@ -100,7 +101,15 @@ async function fillSelectField(
         options.find((o) => norm(o.textContent || o.label || "").includes(wanted));
 
       if (!match) return { ok: false, actual: select.value || null };
-      select.value = match.value;
+      // Write through the prototype setter so a controlled <select> actually
+      // observes the change (a naive assignment updates React's value tracker and
+      // the change event is ignored, reverting on the next re-render).
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLSelectElement.prototype,
+        "value"
+      )?.set;
+      if (setter) setter.call(select, match.value);
+      else select.value = match.value;
       select.dispatchEvent(new Event("input", { bubbles: true }));
       select.dispatchEvent(new Event("change", { bubbles: true }));
 
@@ -123,6 +132,31 @@ async function fillRadioField(
   field: DetectedField,
   value: string
 ): Promise<{ success: boolean; verifiedValue: string | null; error?: string }> {
+  const option = field.radioOptionSelectors?.find(
+    (candidate) => candidate.label.trim().toLowerCase() === value.trim().toLowerCase()
+  );
+  if (option) {
+    const result = await page.evaluate(
+      ({ selector }) => {
+        const wrapper = document.querySelector(selector);
+        const radio =
+          wrapper instanceof HTMLInputElement
+            ? wrapper
+            : wrapper?.querySelector<HTMLInputElement>('input[type="radio"]');
+        if (!radio) return { ok: false, actual: null as string | null };
+        radio.scrollIntoView?.({ block: "center" });
+        if (!radio.checked) radio.click();
+        return { ok: radio.checked, actual: radio.value || null };
+      },
+      { selector: option.selector }
+    );
+    return {
+      success: result.ok,
+      verifiedValue: result.ok ? option.label : null,
+      ...(result.ok ? {} : { error: `Radio option "${option.label}" not found for "${field.label}"` }),
+    };
+  }
+
   const res = await page.evaluate(
     ({ sel, fieldName, targetVal }) => {
       const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
@@ -146,9 +180,7 @@ async function fillRadioField(
 
       if (!match) return { ok: false, actual: null as string | null };
       match.scrollIntoView?.({ block: "center" });
-      match.checked = true;
-      match.click?.();
-      match.dispatchEvent(new Event("change", { bubbles: true }));
+      if (!match.checked) match.click?.();
 
       return { ok: Boolean(match.checked), actual: match.value || targetVal };
     },
@@ -195,9 +227,7 @@ async function fillCheckboxField(
           });
         if (!targetEl) return { ok: false, actual: null as string | null };
         targetEl.scrollIntoView?.({ block: "center" });
-        targetEl.checked = true;
-        targetEl.click?.();
-        targetEl.dispatchEvent(new Event("change", { bubbles: true }));
+        if (!targetEl.checked) targetEl.click?.();
         return { ok: Boolean(targetEl.checked), actual: "true" };
       }
 
@@ -213,9 +243,7 @@ async function fillCheckboxField(
         });
         if (!match) return { ok: false, actual: null as string | null };
         match.scrollIntoView?.({ block: "center" });
-        match.checked = true;
-        match.click?.();
-        match.dispatchEvent(new Event("change", { bubbles: true }));
+        if (!match.checked) match.click?.();
         if (match.checked) checkedValues.push(target);
       }
 
@@ -237,8 +265,7 @@ async function fillCheckboxField(
 async function fillFileField(
   page: FillablePage,
   field: DetectedField,
-  resumeFile?: ResumeFilePayload | null,
-  fallbackPath?: string | null
+  resumeFile?: ResumeFilePayload | null
 ): Promise<{ success: boolean; verifiedValue: string | null; error?: string }> {
   const located = await locateGroundedElement(page, {
     selector: field.selector,
@@ -247,31 +274,21 @@ async function fillFileField(
   });
   const selector = located.selector ?? field.selector ?? 'input[type="file"]';
 
-  if (resumeFile && typeof page.locator === "function") {
-    try {
-      await page.locator(selector).first().setInputFiles(resumeFile);
-    } catch (err) {
-      return {
-        success: false,
-        verifiedValue: null,
-        error: err instanceof Error ? err.message : String(err),
-      };
-    }
-  } else if (fallbackPath) {
-    await page.evaluate(
-      ({ sel, pathVal }) => {
-        const input = document.querySelector<HTMLInputElement>(sel);
-        if (input) {
-          input.setAttribute("data-uploaded-file", pathVal);
-        }
-      },
-      { sel: selector, pathVal: fallbackPath }
-    );
-  } else {
+  if (!resumeFile || typeof page.locator !== "function") {
     return {
       success: false,
       verifiedValue: null,
-      error: "No resume file payload or path available to upload.",
+      error: "No resume file payload or file-input upload capability available.",
+    };
+  }
+
+  try {
+    await page.locator(selector).first().setInputFiles(resumeFile);
+  } catch (err) {
+    return {
+      success: false,
+      verifiedValue: null,
+      error: err instanceof Error ? err.message : String(err),
     };
   }
 
@@ -281,7 +298,7 @@ async function fillFileField(
     if (input.files && input.files.length > 0) {
       return input.files[0]?.name || "uploaded";
     }
-    return input.getAttribute("data-uploaded-file") || input.value || null;
+    return input.value || null;
   }, selector);
 
   return {
@@ -356,12 +373,17 @@ export async function fillFormFromResume(input: {
     let record: FillFieldRecord;
 
     if (field.type === "file" || mapping.category === "resume") {
-      const res = await fillFileField(
-        input.page,
-        field,
-        input.resumeFile,
-        input.profile.resume?.storage_path ?? value
-      );
+      const isResume =
+        mapping.category === "resume" ||
+        mapping.profileKey === "resume" ||
+        isResumeField(field);
+      const res = isResume
+        ? await fillFileField(input.page, field, input.resumeFile)
+        : {
+            success: false,
+            verifiedValue: null,
+            error: "File upload is supported only for a detected resume/CV field.",
+          };
       const obs = await observePageState(input.page);
       observations.push(obs);
       record = {

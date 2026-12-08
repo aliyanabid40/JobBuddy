@@ -68,6 +68,7 @@ import {
   validateConnectUrl,
   type BrowserbaseSessionStatusInfo,
 } from "./browserbaseConnection.ts";
+import { detachBrowserConnection } from "./detachBrowserConnection.ts";
 import {
   dismissCookieBanner,
   removeDarkOverlays,
@@ -374,6 +375,13 @@ async function createStagehand(browser: StagehandBrowser): Promise<Stagehand> {
     model: resolveModelConfig(),
     cache: false,
   });
+}
+
+/** Create a Stagehand wrapper for an already-created Browserbase connection. */
+export async function createStagehandForBrowser(
+  browser: StagehandBrowser
+): Promise<Stagehand> {
+  return createStagehand(browser);
 }
 
 /**
@@ -1098,6 +1106,35 @@ export async function closeAutomationSession(
   operationError: unknown = null
 ): Promise<void> {
   await cleanupSession(session.sessionId, session.stagehand ?? null, session.browser, operationError);
+}
+
+/**
+ * Detach the local Stagehand/CDP connection while leaving the remote session
+ * RUNNING so a later durable graph node can reattach to the same page.
+ */
+export async function detachAutomationSession(
+  session: { browser: StagehandBrowser; stagehand?: Stagehand | null }
+): Promise<void> {
+  await detachBrowserConnection(
+    session.browser,
+    () => closeStagehandOnly(session.stagehand ?? null),
+    async (transport) => {
+      const rpcClient = transport as unknown as {
+        cdp?: { close?: () => void };
+      };
+      if (typeof rpcClient.cdp?.close !== "function") {
+        throw new AutomationError(
+          "BROWSER_SESSION_FAILED",
+          "The Browserbase CDP transport cannot be detached without releasing the session."
+        );
+      }
+      await timeAutomationCall(
+        "session.browser.detach",
+        async () => rpcClient.cdp!.close!(),
+        2_000
+      );
+    }
+  );
 }
 
 // ─── 2. Detect required fields (Prompt B) ────────────────────────────────────

@@ -26,7 +26,15 @@ import {
   type AiApplyStateType,
   type ApplyNodeName,
 } from "./state.ts";
-import { startRun } from "../applications/runs.ts";
+import {
+  finishRun,
+  getActiveRun,
+  patchRun,
+  pauseRunForUser,
+  startRun,
+} from "../applications/runs.ts";
+import { releaseApplyBrowserSession } from "./browser/session.ts";
+import { loadSavedAnswers } from "./context.ts";
 
 const ACTIVE_DEADLINE_MS = 15 * 60 * 1000;
 
@@ -86,6 +94,12 @@ const applyRun = inngest.createFunction(
         failureReason: reason,
         failedStep: "apply-run",
       });
+
+      const activeRun = await getActiveRun(applicationId);
+      if (activeRun) {
+        await finishRun(activeRun.id, "failed");
+        await releaseApplyBrowserSession(activeRun.browserbase_session_id);
+      }
 
       await emitApplicationEvent({
         applicationId,
@@ -157,6 +171,8 @@ const applyRun = inngest.createFunction(
       saved_answers: [],
       browserbase_session_id: null,
       replay_url: null,
+      page_class: null,
+      active_page_url: null,
       scanned_fields: [],
       plan_checklist: [],
       current_step: "prepare",
@@ -184,11 +200,33 @@ const applyRun = inngest.createFunction(
     );
     let firstInput: AiApplyStateType | null = savedTuple ? null : initialState;
 
+    const recordCurrentStep = async () => {
+      if (state.step_count === 0) return;
+      const lastLog = state.step_log[state.step_log.length - 1];
+      const nodeName = lastLog?.node ?? state.current_step;
+      await step.run(`record-${state.step_count}-${nodeName}`, async () => {
+        if (lastLog) await appendStepLog(state.run_id, lastLog);
+        await emitApplicationEvent({
+          applicationId,
+          userId,
+          eventType: `apply.node.${nodeName}`,
+          message: lastLog?.observation_summary ?? `Completed ${nodeName}`,
+          stepKey: nodeName,
+          metadata: {
+            step_no: state.step_count,
+            status: state.status,
+          },
+        });
+      });
+    };
+
     await updateApplicationStatus({
       applicationId,
       status: "in_progress",
       statusMessage: "AI agent is working on your application...",
     });
+
+    if (savedTuple) await recordCurrentStep();
 
     let nextNode: ApplyNodeName | "__end__" = savedTuple
       ? routeAfter(state)
@@ -209,22 +247,7 @@ const applyRun = inngest.createFunction(
 
       firstInput = null;
       state = checkpointState(nodeResult, state);
-
-      const lastLog = state.step_log[state.step_log.length - 1];
-      await step.run(`record-${state.step_count}-${nodeName}`, async () => {
-        if (lastLog) await appendStepLog(state.run_id, lastLog);
-        await emitApplicationEvent({
-          applicationId,
-          userId,
-          eventType: `apply.node.${nodeName}`,
-          message: lastLog?.observation_summary ?? `Completed ${nodeName}`,
-          stepKey: nodeName,
-          metadata: {
-            step_no: state.step_count,
-            status: state.status,
-          },
-        });
-      });
+      await recordCurrentStep();
 
       if (state.pause_kind === "missing_info") {
         await updateApplicationStatus({
@@ -232,6 +255,8 @@ const applyRun = inngest.createFunction(
           status: "missing_info",
           statusMessage: "More information is needed to continue this application.",
         });
+        await pauseRunForUser(state.run_id, state.missing_fields);
+        await releaseApplyBrowserSession(state.browserbase_session_id);
         const resumed = await step.waitForEvent(
           `wait-for-user-answer-${state.step_count}`,
           {
@@ -246,20 +271,35 @@ const applyRun = inngest.createFunction(
         }
         state = {
           ...state,
+          saved_answers: await loadSavedAnswers(userId),
           pause_kind: "none",
           status: "running",
+          current_step: "prepare",
           browserbase_session_id: null,
+          replay_url: null,
+          page_class: null,
+          active_page_url: null,
+          scanned_fields: [],
+          missing_fields: [],
         };
-        const resumeNode = routeAfter(state);
-        if (resumeNode !== "__end__") {
-          await buildApplyGraph(checkpointer, {
-            interruptAfter: [resumeNode],
-          }).updateState(config, {
-            pause_kind: "none",
-            status: "running",
-            browserbase_session_id: null,
-          });
-        }
+        await buildApplyGraph(checkpointer, {
+          interruptAfter: ["open"],
+        }).updateState(config, {
+          saved_answers: state.saved_answers,
+          pause_kind: "none",
+          status: "running",
+          current_step: "prepare",
+          browserbase_session_id: null,
+          replay_url: null,
+          page_class: null,
+          active_page_url: null,
+          scanned_fields: [],
+          missing_fields: [],
+        });
+        await patchRun(state.run_id, {
+          status: "running",
+          current_step: "prepare",
+        });
         await updateApplicationStatus({
           applicationId,
           status: "in_progress",
@@ -274,6 +314,10 @@ const applyRun = inngest.createFunction(
               ? "Complete the captcha in Watch Live, then select Resume."
               : "Sign in through Watch Live, then select Resume.",
           failureReason: state.pause_kind,
+        });
+        await patchRun(state.run_id, {
+          status: "awaiting_user",
+          current_step: state.current_step,
         });
         const resumed = await step.waitForEvent(
           `wait-for-human-done-${state.step_count}`,
@@ -294,6 +338,10 @@ const applyRun = inngest.createFunction(
             interruptAfter: [resumeNode],
           }).updateState(config, { pause_kind: "none", status: "running" });
         }
+        await patchRun(state.run_id, {
+          status: "running",
+          current_step: state.current_step,
+        });
         await updateApplicationStatus({
           applicationId,
           status: "in_progress",
@@ -305,52 +353,70 @@ const applyRun = inngest.createFunction(
       nextNode = routeAfter(state);
     }
 
-    const finalStatus =
-      state.status === "completed" || state.status === "success"
-        ? "submitted"
-        : state.status === "dry_run" || state.status === "unconfirmed"
-          ? "dry_run"
-          : state.status === "cancelled"
-            ? "cancelled"
-            : "failed";
+    try {
+      const finalStatus =
+        state.status === "completed" || state.status === "success"
+          ? "submitted"
+          : state.status === "dry_run"
+            ? "dry_run"
+            : state.status === "cancelled"
+              ? "cancelled"
+              : "failed";
 
-    if (finalStatus === "failed") {
-      await refundCreditExactlyOnce(applicationId, userId);
-    }
+      if (finalStatus === "failed") {
+        await refundCreditExactlyOnce(applicationId, userId);
+      }
 
-    const failedStep =
-      [...state.step_log]
-        .reverse()
-        .find((entry) => entry.result === "fail" && entry.node !== "reflect")
-        ?.node ?? state.current_step;
+      const failedStep =
+        [...state.step_log]
+          .reverse()
+          .find((entry) => entry.result === "fail" && entry.node !== "reflect")
+          ?.node ?? state.current_step;
 
-    await updateApplicationStatus({
-      applicationId,
-      status: finalStatus,
-      statusMessage:
+      const statusMessage =
         finalStatus === "submitted"
-          ? "Application submitted!"
+          ? "Application submitted and confirmation received."
           : finalStatus === "dry_run"
             ? "Dry run complete (no real submission)."
             : finalStatus === "cancelled"
               ? "Application cancelled."
-              : "Application did not complete.",
-      failureReason: state.failure_reason,
-      failedStep: finalStatus === "failed" ? failedStep : null,
-    });
+              : state.status === "unconfirmed"
+                ? "The employer site did not show confirmation. Check the application portal before retrying."
+                : "Application did not complete.";
 
-    if (finalStatus === "failed") {
-      await emitApplicationEvent({
+      await updateApplicationStatus({
         applicationId,
-        userId,
-        eventType: "apply.failed",
-        message: state.error_reason ?? "The AI application did not complete.",
-        stepKey: failedStep,
-        metadata: { failure_reason: state.failure_reason },
+        status: finalStatus,
+        statusMessage,
+        failureReason: state.failure_reason,
+        failedStep: finalStatus === "failed" ? failedStep : null,
       });
-    }
 
-    return { status: finalStatus, step_count: state.step_count };
+      if (finalStatus === "failed") {
+        await emitApplicationEvent({
+          applicationId,
+          userId,
+          eventType: "apply.failed",
+          message:
+            state.error_reason ??
+            (state.status === "unconfirmed"
+              ? "The employer site did not confirm the submission. Check the application portal before retrying."
+              : "The AI application did not complete."),
+          stepKey: failedStep,
+          metadata: { failure_reason: state.failure_reason },
+        });
+      }
+
+      return { status: finalStatus, step_count: state.step_count };
+    } finally {
+      try {
+        await releaseApplyBrowserSession(state.browserbase_session_id);
+      } catch (error: unknown) {
+        console.error("[apply-run] Could not release the completed Browserbase session.", {
+          errorName: error instanceof Error ? error.name : "Error",
+        });
+      }
+    }
   }
 );
 

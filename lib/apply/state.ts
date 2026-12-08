@@ -17,6 +17,7 @@ import type {
   FieldMapping,
   SavedAnswer,
 } from "../automation-types.ts";
+import type { PageClass } from "../automation/pageClassifier.ts";
 
 /** Hard step cap per run (max 50 steps). */
 export const MAX_RUN_STEPS = 50;
@@ -98,6 +99,8 @@ export interface ConfirmationEvidence {
 export interface ScannedField extends DetectedField {
   /** DOM selector captured during scan, reused by fill. */
   selector?: string;
+  /** Source frame for controls discovered inside an iframe. */
+  frameUrl?: string | null;
   /** True once read-back verified after fill. */
   verified?: boolean;
 }
@@ -169,6 +172,14 @@ export const AiApplyState = Annotation.Root({
     default: () => null,
   }),
   replay_url: Annotation<string | null>({
+    reducer: (_, next) => next,
+    default: () => null,
+  }),
+  page_class: Annotation<PageClass | null>({
+    reducer: (_, next) => next,
+    default: () => null,
+  }),
+  active_page_url: Annotation<string | null>({
     reducer: (_, next) => next,
     default: () => null,
   }),

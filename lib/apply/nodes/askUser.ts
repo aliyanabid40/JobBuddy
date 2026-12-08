@@ -6,10 +6,15 @@
  */
 
 import type { AiApplyStateType } from "../state.ts";
+import { decisionLineFor } from "../playbook.ts";
 import { buildStepLog } from "./helpers.ts";
 
 export async function askUserNode(state: AiApplyStateType): Promise<Partial<AiApplyStateType>> {
   const stepNo = state.step_count + 1;
+  const decisionLine = decisionLineFor({
+    pauseKind: "missing_info",
+    attempts: state.attempts_per_step?.["ask_user"] ?? 0,
+  });
   return {
     current_step: "ask_user",
     step_count: stepNo,
@@ -20,7 +25,8 @@ export async function askUserNode(state: AiApplyStateType): Promise<Partial<AiAp
         stepNo,
         "ask_user",
         "pause_for_missing_info",
-        `Missing ${state.missing_fields.length} required field(s); waiting for user input.`,
+        `Missing ${state.missing_fields.length} required field(s); waiting for user input.` +
+          (decisionLine ? ` | ${decisionLine}` : ""),
         "success"
       ),
     ],

@@ -112,7 +112,7 @@ test("Part 4a & 4b: Graph pauses on missing required fields via interrupt() and 
 test("Part 4c: Inngest functions & answers route preserve sessionId and dispatch resume events cleanly", () => {
   assert.ok(inngestSrc.includes("keepSessionOpen: true"));
   assert.ok(inngestSrc.includes("sessionId: activeSessionId"));
-  assert.ok(answersRouteSrc.includes('name: "application/info.completed"'));
-  assert.ok(answersRouteSrc.includes("resumeAiApply"));
+  assert.ok(answersRouteSrc.includes('name: "apply/user-answer"'));
+  assert.ok(!answersRouteSrc.includes("resumeAiApply"));
   assert.ok(answersRouteSrc.includes(".upsert("));
 });

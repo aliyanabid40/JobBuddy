@@ -22,12 +22,7 @@ import {
   getDailyLimitUpgradeMessage,
 } from "@/lib/applications/plans";
 import { resolveEffectivePlan } from "@/lib/stripe/client";
-import {
-  ApplyStartEvent,
-  ApplicationDetectEvent,
-  ApplicationDetectEventSchema,
-  type ApplicationDetectEventData,
-} from "@/lib/inngest/events";
+import { ApplyStartEvent } from "@/lib/inngest/events";
 import { MATCH_THRESHOLD } from "@/config/match";
 import { checkUserProfileCompleteness } from "@/lib/profile/completeness";
 import { applyStartEventId } from "@/lib/apply/eventIds";
@@ -378,11 +373,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const eventData: ApplicationDetectEventData = ApplicationDetectEventSchema.parse({
-      applicationId: application.id,
-      userId: user.id,
-    });
-
     const { error: queueEventError } = await admin.from("application_events").insert({
       application_id: application.id,
       user_id: user.id,
@@ -393,29 +383,16 @@ export async function POST(request: Request) {
     if (queueEventError) throw queueEventError;
 
     try {
-      // v2 engine adapter: when APPLY_ENGINE=v2, route to apply-run
-      // (job/apply.start); otherwise keep the legacy job/application.detect.
-      const useV2 = process.env.APPLY_ENGINE?.trim().toLowerCase() === "v2";
-      if (useV2) {
-        const event = ApplyStartEvent.create({
-          applicationId: application.id,
-          userId: user.id,
-        });
-        await event.validate();
-        await inngest.send({
-          id: applyStartEventId(application.id),
-          name: event.name,
-          data: event.data,
-        });
-      } else {
-        const event = ApplicationDetectEvent.create(eventData);
-        await event.validate();
-        await inngest.send({
-          id: `detect-${application.id}`,
-          name: event.name,
-          data: event.data,
-        });
-      }
+      const event = ApplyStartEvent.create({
+        applicationId: application.id,
+        userId: user.id,
+      });
+      await event.validate();
+      await inngest.send({
+        id: applyStartEventId(application.id),
+        name: event.name,
+        data: event.data,
+      });
     } catch (sendError) {
       const message =
         sendError instanceof Error ? sendError.message : "Unknown dispatch error";

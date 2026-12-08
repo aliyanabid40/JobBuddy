@@ -65,6 +65,8 @@ export interface DetectedField {
   section?: string;
   /** CSS selector captured by Stagehand and reused by the fill step. */
   selector?: string;
+  /** Per-option wrapper selectors for a grouped radio control. */
+  radioOptionSelectors?: Array<{ label: string; selector: string }>;
   /** Semantic category for profile mapping. */
   category?: SemanticCategory;
   /**

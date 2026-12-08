@@ -483,7 +483,7 @@ describe("Phase 6 Prompt B - Platform Dry-Run Table Simulation", () => {
   it("verifies dry-run mode flag", () => {
     const previousValue = process.env.AI_APPLY_DRY_RUN;
     delete process.env.AI_APPLY_DRY_RUN;
-    assert.equal(isDryRun(), false);
+    assert.equal(isDryRun(), true);
 
     process.env.AI_APPLY_DRY_RUN = "true";
     assert.equal(isDryRun(), true);

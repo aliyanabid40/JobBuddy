@@ -10,11 +10,20 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { normalize, isResumeField, sanitizeFieldLabel } from "@/lib/applications/mapProfileToFields";
+import {
+  fieldDisplayLabelMatches,
+  getFieldDisplayLabel,
+  normalize,
+  isResumeField,
+} from "@/lib/applications/mapProfileToFields";
 import {
   InvalidStateTransitionError,
   assertTransition,
 } from "@/lib/applications/stateMachine";
+import {
+  findMissingRequiredAnswers,
+  hasUserProvidedAnswer,
+} from "@/lib/applications/answer-validation";
 import { validateAnswerForField } from "@/lib/applications/mapProfileToFields";
 import type {
   DetectedField,
@@ -29,7 +38,7 @@ interface RouteParams {
 
 const AnswerItemSchema = z.object({
   fieldKey: z.string().min(1),
-  label: z.string().min(1),
+  label: z.string().default(""),
   category: z.string().nullable().optional(),
   fieldType: z.enum([
     "text",
@@ -97,20 +106,9 @@ export async function POST(request: Request, props: RouteParams) {
       );
     }
 
-    if (application.status === "missing_info") {
-      try {
-        assertTransition("missing_info", "ready_to_fill");
-      } catch (error) {
-        if (error instanceof InvalidStateTransitionError) {
-          return NextResponse.json({ ok: false, error: error.message }, { status: 409 });
-        }
-        throw error;
-      }
-    }
-
     const missingFields = (application.missing_fields ?? []) as FieldMapping[];
     const missingByKey = new Map(missingFields.map((field) => [field.fieldKey, field]));
-    const answersByKey = new Map(answers.map((answer) => [answer.fieldKey, answer]));
+    const answersByKey = new Map<string, (typeof answers)[number]>();
 
     // Query latest resume in case a resume upload is being answered
     const { data: latestResume } = await supabase
@@ -121,12 +119,39 @@ export async function POST(request: Request, props: RouteParams) {
       .limit(1)
       .maybeSingle();
 
+    const { data: persistedAnswers, error: persistedAnswersError } = await supabase
+      .from("application_answers")
+      .select("field_key, answer")
+      .eq("application_id", application.id)
+      .eq("user_id", user.id);
+    if (persistedAnswersError) {
+      return NextResponse.json(
+        { ok: false, error: "Could not load previously saved answers. Please retry." },
+        { status: 500 }
+      );
+    }
+
+    const answerValues = new Map<string, unknown>();
+    for (const field of missingFields) {
+      const saved = persistedAnswers?.find(
+        (row) => row.field_key === normalize(field.fieldKey)
+      );
+      if (saved && hasUserProvidedAnswer(saved.answer, field.fieldType)) {
+        answerValues.set(field.fieldKey, saved.answer);
+      }
+    }
+
+    const invalidAnswers: Record<string, string> = {};
     for (const answer of answers) {
       const missing = missingByKey.get(answer.fieldKey);
       if (
         !missing ||
-        (missing.label !== answer.label &&
-          sanitizeFieldLabel(missing.label) !== sanitizeFieldLabel(answer.label))
+        !fieldDisplayLabelMatches(
+          answer.fieldKey,
+          answer.label,
+          missing.fieldKey,
+          missing.label
+        )
       ) {
         return NextResponse.json(
           { ok: false, error: "One or more answers do not match this application form." },
@@ -135,7 +160,6 @@ export async function POST(request: Request, props: RouteParams) {
       }
 
       const isResume =
-        missing.fieldType === "file" ||
         missing.category === "resume" ||
         missing.profileKey === "resume" ||
         isResumeField({ label: missing.label, type: missing.fieldType });
@@ -144,122 +168,150 @@ export async function POST(request: Request, props: RouteParams) {
         answer.value = latestResume?.storage_path || latestResume?.file_name || "resume";
       }
 
-      const required = missing.required ?? missing.missing;
-      const empty =
-        answer.value === "" ||
-        (typeof answer.value === "string" && answer.value.trim().length === 0) ||
-        (Array.isArray(answer.value) && answer.value.length === 0) ||
-        (missing.fieldType === "checkbox" && answer.value === false);
-      if (required && empty && !isResume) {
-        return NextResponse.json(
-          { ok: false, error: `"${sanitizeFieldLabel(missing.label)}" is required.` },
-          { status: 400 }
-        );
-      }
+      if (!hasUserProvidedAnswer(answer.value, missing.fieldType) && !isResume) continue;
 
-      if (!empty) {
-        if (
-          missing.fieldType === "checkbox" &&
-          Array.isArray(answer.value) &&
-          missing.options?.length
-        ) {
-          if (answer.value.some((value) => !missing.options?.includes(value))) {
-            return NextResponse.json(
-              { ok: false, error: `Choose a valid option for "${missing.label}".` },
-              { status: 400 }
-            );
-          }
-        } else {
-          const value = typeof answer.value === "boolean"
-            ? String(answer.value)
-            : Array.isArray(answer.value)
-              ? answer.value.join(", ")
-              : answer.value;
-          const field: DetectedField = {
-            key: missing.fieldKey,
-            label: missing.label,
-            type: missing.fieldType as FieldType,
-            required,
-            options: missing.options,
-            category: (missing.category ?? answer.category ?? undefined) as SemanticCategory | undefined,
-            requiresManualAnswer: false,
-          };
-          if (!validateAnswerForField(value, field)) {
-            return NextResponse.json(
-              { ok: false, error: `Enter a valid answer for "${missing.label}".` },
-              { status: 400 }
-            );
-          }
+      const required = missing.required ?? missing.missing;
+
+      if (
+        missing.fieldType === "checkbox" &&
+        Array.isArray(answer.value) &&
+        missing.options?.length
+      ) {
+        if (answer.value.some((value) => !missing.options?.includes(value))) {
+          invalidAnswers[answer.fieldKey] = `Choose a valid option for "${missing.label}".`;
+          continue;
+        }
+      } else {
+        const value = typeof answer.value === "boolean"
+          ? String(answer.value)
+          : Array.isArray(answer.value)
+            ? answer.value.join(", ")
+            : answer.value;
+        const field: DetectedField = {
+          key: missing.fieldKey,
+          label: missing.label,
+          type: missing.fieldType as FieldType,
+          required,
+          options: missing.options,
+          category: (missing.category ?? answer.category ?? undefined) as SemanticCategory | undefined,
+          requiresManualAnswer: false,
+        };
+        const validated = validateAnswerForField(value, field);
+        if (validated === null) {
+          invalidAnswers[answer.fieldKey] = `Enter a valid answer for "${missing.label}".`;
+          continue;
+        }
+        if (typeof answer.value === "string") {
+          answer.value = validated;
         }
       }
+
+      answersByKey.set(answer.fieldKey, answer);
+      answerValues.set(
+        answer.fieldKey,
+        Array.isArray(answer.value) ? JSON.stringify(answer.value) : answer.value
+      );
     }
 
-    const missingRequiredFields = missingFields.filter((field) => {
-      const isResume =
-        field.fieldType === "file" ||
-        field.category === "resume" ||
-        field.profileKey === "resume" ||
-        isResumeField({ label: field.label, type: field.fieldType });
-      if (isResume && latestResume?.storage_path) {
-        return false;
-      }
-      const required = field.required ?? field.missing;
-      const answer = answersByKey.get(field.fieldKey);
-      if (!required || !answer) return required;
-      if (answer.value === false && field.fieldType === "checkbox") return true;
-      if (typeof answer.value === "string") return answer.value.trim().length === 0;
-      if (Array.isArray(answer.value)) return answer.value.length === 0;
-      return false;
-    });
+    const providedAnswers = [...answersByKey.values()];
+    const satisfiedResumeFields = new Set(
+      latestResume?.storage_path
+        ? missingFields
+            .filter(
+              (field) =>
+                field.category === "resume" ||
+                field.profileKey === "resume" ||
+                isResumeField({ label: field.label, type: field.fieldType })
+            )
+            .map((field) => field.fieldKey)
+        : []
+    );
+    const missingRequiredFields = findMissingRequiredAnswers(
+      missingFields,
+      answerValues,
+      satisfiedResumeFields
+    );
+    const remainingFields = missingFields.filter(
+      (field) =>
+        missingRequiredFields.some((missing) => missing.fieldKey === field.fieldKey) ||
+        Object.hasOwn(invalidAnswers, field.fieldKey)
+    );
 
-    if (missingRequiredFields.length > 0) {
+    const complete = remainingFields.length === 0;
+    if (providedAnswers.length === 0 && !complete) {
       return NextResponse.json(
         {
           ok: false,
-          error: `Please complete all required questions (${missingRequiredFields.length} remaining).`,
+          error: "No answers could be saved. Correct the highlighted answer(s) and try again.",
+          invalidAnswers,
         },
         { status: 400 }
       );
     }
 
-    const now = new Date().toISOString();
-    const answerRows = answers.map((answer) => ({
-      application_id: application.id,
-      user_id: user.id,
-      field_key: normalize(answer.fieldKey),
-      question_key: answer.label,
-      category: answer.category || null,
-      label: answer.label,
-      answer:
-        typeof answer.value === "string"
-          ? answer.value
-          : Array.isArray(answer.value)
-            ? JSON.stringify(answer.value)
-            : String(answer.value),
-      status: "filled",
-      source: "user_input",
-      updated_at: now,
-    }));
-
-    const { error: appAnswersError } = await supabase
-      .from("application_answers")
-      .upsert(answerRows, { onConflict: "application_id,field_key" });
-    if (appAnswersError) {
-      return NextResponse.json(
-        { ok: false, error: "Could not save your application answers. Please try again." },
-        { status: 500 }
-      );
+    if (complete && application.status === "missing_info") {
+      try {
+        assertTransition("missing_info", "ready_to_fill");
+      } catch (error) {
+        if (error instanceof InvalidStateTransitionError) {
+          return NextResponse.json({ ok: false, error: error.message }, { status: 409 });
+        }
+        throw error;
+      }
     }
 
-    if (remember) {
-      const savedRows = answers.map((answer) => ({
+    const now = new Date().toISOString();
+    const answerRows = providedAnswers.map((answer) => {
+      const label = getFieldDisplayLabel(
+        answer.fieldKey,
+        missingByKey.get(answer.fieldKey)?.label ?? answer.label
+      );
+      return {
+        application_id: application.id,
         user_id: user.id,
         field_key: normalize(answer.fieldKey),
+        question_key: label,
         category: answer.category || null,
-        label: answer.label,
-        answer: answer.value,
+        label,
+        answer:
+          typeof answer.value === "string"
+            ? answer.value
+            : Array.isArray(answer.value)
+              ? JSON.stringify(answer.value)
+              : String(answer.value),
+        status: "filled",
+        source: "user_input",
         updated_at: now,
-      }));
+      };
+    });
+
+    if (answerRows.length > 0) {
+      const { error: appAnswersError } = await supabase
+        .from("application_answers")
+        .upsert(answerRows, { onConflict: "application_id,field_key" });
+      if (appAnswersError) {
+        return NextResponse.json(
+          { ok: false, error: "Could not save your application answers. Please try again." },
+          { status: 500 }
+        );
+      }
+    }
+
+    if (remember && providedAnswers.length > 0) {
+      const savedRows = providedAnswers.map((answer) => {
+        const label = getFieldDisplayLabel(
+          answer.fieldKey,
+          missingByKey.get(answer.fieldKey)?.label ?? answer.label
+        );
+        return {
+          user_id: user.id,
+          field_key: normalize(answer.fieldKey),
+          category: answer.category || null,
+          label,
+          answer: answer.value,
+          updated_at: now,
+        };
+      });
       const { error: savedAnswersError } = await supabase
         .from("user_saved_answers")
         .upsert(savedRows, { onConflict: "user_id,field_key" });
@@ -272,7 +324,7 @@ export async function POST(request: Request, props: RouteParams) {
     }
 
     const answeredValues = new Map(
-      answers.map((answer) => [
+      providedAnswers.map((answer) => [
         answer.fieldKey,
         typeof answer.value === "string"
           ? answer.value
@@ -294,7 +346,6 @@ export async function POST(request: Request, props: RouteParams) {
           };
         }
         const isResume =
-          mapping.fieldType === "file" ||
           mapping.category === "resume" ||
           mapping.profileKey === "resume" ||
           isResumeField({ label: mapping.label, type: mapping.fieldType });
@@ -329,14 +380,16 @@ export async function POST(request: Request, props: RouteParams) {
       }
     }
 
-    const updatedStatusMessage = "Your answers are saved. The AI agent is resuming.";
+    const updatedStatusMessage = complete
+      ? "Your answers are saved. The AI agent is resuming."
+      : `Your answers are saved. ${remainingFields.length} answer(s) remain.`;
     const { data: updated, error: updateError } = await supabase
       .from("job_applications")
       .update({
-        status: "ready_to_fill",
+        status: complete ? "ready_to_fill" : "missing_info",
         status_message: updatedStatusMessage,
         field_mappings: updatedMappings,
-        missing_fields: [],
+        missing_fields: remainingFields,
         updated_at: now,
       })
       .eq("id", application.id)
@@ -345,9 +398,37 @@ export async function POST(request: Request, props: RouteParams) {
       .maybeSingle();
     if (updateError || !updated) {
       return NextResponse.json(
-        { ok: false, error: "Could not resume this application. Please try again." },
+        { ok: false, error: "Could not update this application. Please try again." },
         { status: 500 }
       );
+    }
+
+    if (!complete) {
+      try {
+        const { createAdminClient } = await import("@/lib/supabase/admin");
+        const admin = createAdminClient();
+        await admin.from("application_events").insert({
+          application_id: application.id,
+          user_id: user.id,
+          event_type: "partial_info_saved",
+          message: `Saved ${providedAnswers.length} answer(s); ${missingRequiredFields.length} required answer(s) remain.`,
+          metadata: {
+            answersCount: providedAnswers.length,
+            remainingCount: missingRequiredFields.length,
+          },
+        });
+      } catch (eventErr) {
+        console.warn("[api/applications/answers] partial-answer event warning:", eventErr);
+      }
+      return NextResponse.json({
+        ok: true,
+        complete: false,
+        status: "missing_info",
+        remainingCount: remainingFields.length,
+        remainingFieldKeys: remainingFields.map((field) => field.fieldKey),
+        invalidAnswers,
+        message: updatedStatusMessage,
+      });
     }
 
     try {
@@ -358,12 +439,12 @@ export async function POST(request: Request, props: RouteParams) {
           application_id: application.id,
           user_id: user.id,
           event_type: "info_completed",
-          message: `User completed ${answers.length} required question(s).`,
+          message: `User completed ${providedAnswers.length} required question(s).`,
           step_key: `info_completed_${Date.now()}`,
           attempt: 1,
           metadata: {
-            answersCount: answers.length,
-            fieldKeys: answers.map((a) => a.fieldKey),
+            answersCount: providedAnswers.length,
+            fieldKeys: providedAnswers.map((a) => a.fieldKey),
             rememberSaved: remember,
           },
         },
@@ -376,51 +457,39 @@ export async function POST(request: Request, props: RouteParams) {
       console.warn("[api/applications/answers] application_events upsert warning:", eventErr);
     }
 
-    // Notify Inngest background workflow that missing info has been provided.
-    // This immediately wakes up `step.waitForEvent("wait-for-user-info")` and
-    // `step.waitForEvent("wait-for-late-info-*")` so the AI agent resumes form filling without delays.
     try {
       const { inngest } = await import("@/lib/inngest/client");
       await inngest.send([
         {
-          name: "application/info.completed",
+          name: "apply/user-answer",
           data: {
             applicationId: application.id,
             userId: user.id,
-          },
-        },
-        {
-          name: "job/apply.ready",
-          data: {
-            applicationId: application.id,
-            userId: user.id,
+            answers: Object.fromEntries(
+              providedAnswers.map((answer) => [
+                answer.fieldKey,
+                typeof answer.value === "string"
+                  ? answer.value
+                  : Array.isArray(answer.value)
+                    ? answer.value.join(", ")
+                    : String(answer.value),
+              ])
+            ),
           },
         },
       ]);
     } catch (inngestErr) {
-      console.warn("[api/applications/answers] inngest.send warning:", inngestErr);
-    }
-
-    // Also notify LangGraph agent if active (dual compatibility)
-    try {
-      const { resumeAiApply } = await import("@/lib/agents/aiApplyGraph");
-      void resumeAiApply({
-        applicationId: application.id,
-        userId: user.id,
-        answers: Object.fromEntries(
-          answers.map((a) => [
-            a.fieldKey,
-            typeof a.value === "boolean"
-              ? String(a.value)
-              : Array.isArray(a.value)
-                ? a.value.join(", ")
-                : a.value,
-          ])
-        ),
-      });
-    } catch (err) {
-      // Non-fatal: the user's answers are saved; they can retry the AI agent manually.
-      console.error("[api/applications/answers] resumeAiApply failed:", err);
+      console.error(
+        "[api/applications/answers] inngest.send failed:",
+        inngestErr instanceof Error ? inngestErr.message : "unknown error"
+      );
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Answers were saved, but automation could not resume. Please retry.",
+        },
+        { status: 503 }
+      );
     }
 
     return NextResponse.json({
