@@ -8,6 +8,7 @@ import {
 } from "../../automation/browserLayer.ts";
 import { inferSemanticCategory } from "../../automation/field-semantics.ts";
 import { sanitizeFieldLabel } from "../../ai/field-mapper.ts";
+import { isGenericFieldLabel } from "../../applications/mapProfileToFields.ts";
 import type { ScannedField } from "../state.ts";
 
 function toFieldType(element: GroundedElement): FieldType | null {
@@ -44,6 +45,21 @@ function toFieldKey(element: GroundedElement, index: number): string {
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
   return slug || `field_${index + 1}`;
+}
+
+/**
+ * Turn an input `name` ("why_do_you_want_to_work_here") into a readable label as
+ * a last resort, so a field is never surfaced to the human as generic
+ * placeholder text. Returns "" when the name carries no readable words.
+ */
+function humanizeFieldName(name: string | null | undefined): string {
+  const spaced = (name ?? "")
+    .replace(/[_\-[\].]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!spaced || !/[a-z]/i.test(spaced)) return "";
+  if (isGenericFieldLabel(spaced)) return "";
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
 function getYesNoRadioChoice(
@@ -128,7 +144,15 @@ export function mapElementsToScannedFields(
       continue;
     }
 
-    const label = sanitizeFieldLabel(element.label.trim()) || element.name || "Unlabeled field";
+    const cleanLabel = sanitizeFieldLabel(element.label.trim());
+    // A generic/placeholder label or an unreadable control name must NOT be
+    // invented into a fake question. Keep the label empty so the field is
+    // treated as unanswerable (the dialog then falls back to the field key)
+    // instead of arming a human pause on a question the user never asked.
+    const label =
+      cleanLabel && !isGenericFieldLabel(cleanLabel)
+        ? cleanLabel
+        : humanizeFieldName(element.name);
     const baseKey = toFieldKey({ ...element, label }, fields.length);
     let key = baseKey;
     let suffix = 2;

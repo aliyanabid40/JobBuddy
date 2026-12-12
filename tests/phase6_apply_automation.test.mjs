@@ -208,8 +208,10 @@ describe("Phase 6 Prompt B - State Machine Validation", () => {
 });
 
 describe("Daily application allowance", () => {
-  it("keeps the free plan limit aligned with the 10/day dashboard offer", () => {
-    assert.equal(DAILY_APPLY_LIMITS.free, 10);
+  it("keeps the free plan limit aligned with the Free plan offer", () => {
+    // Free plan is 5 applies/day (set in the billing update); landing copy reads
+    // this value dynamically via SUBSCRIPTION_PLANS.free.dailyLimit.
+    assert.equal(DAILY_APPLY_LIMITS.free, 5);
   });
 });
 

@@ -12,6 +12,7 @@ import {
   safeSubmitAndConfirm,
   type SafeSubmitResult,
 } from "../../automation/submitAndConfirm.ts";
+import { classifyFailureReason } from "../../automation/failure.ts";
 import { withApplyBrowserSession } from "../browser/session.ts";
 
 export function submitResultToState(
@@ -43,7 +44,7 @@ export function submitResultToState(
       failure_reason:
         result.preSubmitCheck.missingInDom.length > 0
           ? "field_not_found"
-          : "unknown",
+          : classifyFailureReason(message, "submit"),
       observations,
       step_log: [
         buildStepLog(

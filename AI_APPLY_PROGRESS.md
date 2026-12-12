@@ -97,6 +97,149 @@ to v2; legacy apply handlers are no longer in the served Inngest function list.
   against the current UI/API, so live verification is still needed.
 - Full suite result **413 passed, 3 failed** is historical and superseded below.
 
+## LATEST VERIFICATION — 2026-12-09 (v2 human-pause + label fixes)
+
+Plan: `AI_APPLY_FIX_PLAN.md`. Five fixes, source-verified this session:
+
+- **F1 step names** — `lib/apply/inngest.ts` now emits readable step slugs
+  (`NODE_STEP_SLUG` / `nodeStepSlug`): `step-<n>-<node>` instead of `node-<n>`;
+  wait steps renamed to `wait-for-missing-info-answer-<n>` and
+  `wait-for-captcha-or-login-resume-<n>`.
+- **F2 generic labels** — `lib/applications/mapProfileToFields.ts` adds
+  `isGenericFieldLabel` (`Type your response…`, `Select an option`, …),
+  `getFieldDisplayLabel`, `isAnswerableMissingField`, `answerableMissingFields`;
+  `lib/automation/browserLayer.ts` `getLabel()` rejects generic text at every tier
+  and rescues a sibling/ancestor heading before falling back to placeholder;
+  `lib/apply/browser/scan.ts` humanizes `name` before `Question N`.
+- **F3 unanswerable pauses** — `lib/apply/nodes/askUser.ts` fails fast with
+  `status:"failed"`, `failure_reason:"field_not_found"` when no missing field is
+  answerable (uploads/unlabeled/optional), instead of hanging on "wait for human
+  input"; `components/jobs/apply-dialog.tsx` filters the dialog to
+  `answerableMissingFields(...)`.
+- **F4 DevTools disconnect** — the `missing_info` branch in `lib/apply/inngest.ts`
+  no longer releases the Browserbase session or nulls `browserbase_session_id` /
+  `replay_url`; it keeps the same session alive so Watch Live / DevTools stay
+  connected and resume lands on the same page.
+- **F5 CAPTCHA AI-first** — `lib/automation/browser.ts` exports
+  `solveVisibleCaptchaWithBuiltInSolver`; `lib/apply/nodes/open.ts` gives the
+  built-in solver a bounded chance and reclassifies before falling back to a
+  human pause.
+
+Verification:
+- `npx tsc --noEmit`: pass.
+- `npm test`: **445 tests, 444 passed, 1 failed** — the single failure is the same
+  pre-existing free-plan allowance assertion (expected 10, configured 5) in
+  `tests/phase6_apply_automation.test.mjs`; unrelated to the v2 engine.
+- New behavioural cover: `tests/phase7_v2_human_pause_labels.test.mjs` (3/3) —
+  generic-vs-real label split, `answerableMissingFields` filtering, and
+  `askUser` fail-fast vs pause. Plus `tests/part3_form_filling.test.mjs` (2 new)
+  — tel read-back digit match + exact-compare negative control.
+
+### Live DRY_RUN attempt — partial (2026-12-09)
+
+- Run on Workable/Devsinc (job `c805642e`, application `0fbbfec8`) advanced
+  `prepare -> open -> resolve -> scan -> map -> fill -> reflect` with the NEW
+  readable step names (`apply.node.<node>`) — F1 proven live. `open` classified
+  `apply_form`; detected labels were clean real questions (First name / Last name
+  / Email / Phone / Address / Resume) — F2 proven live; no `Type your response…`.
+- It failed at `fill`: the **Phone** tel input typed the value but did not read
+  back (exact string compare vs a reformatted widget) → 1 required field
+  unresolved → `field_not_found`. F3/F4/F5 were not exercised (no pause/CAPTCHA).
+- Fix (this session): `groundedType` takes `{ matchDigits }` and compares tel
+  values by digits (formatting preserved); `fillFormFromResume` passes
+  `matchDigits` for `type:"tel"` / `category:"phone"`. Covered behaviourally.
+- The subsequent re-run could not be completed: Browserbase returned
+  **HTTP 402 "Free plan browser minutes limit reached."** on session creation —
+  an account plan limit, not a code issue. A clean end-to-end `dry_run` re-proof
+  is pending until Browserbase minutes are restored/upgraded.
+- A separate earlier run on the auto-picked `twgai` posting failed because that
+  posting's `/apply/` URL redirected to a **job detail** page (no form); the
+  engine failed fast with `field_not_found` instead of hanging — a page
+  situation, not a code defect.
+
+### Route gate + scan fallback — empty-pause hardening (2026-12-09)
+
+Completes the R3 (no empty human pause) and R2 (never invent a question) gaps the
+earlier pass left in the routing and scan layers — the pause nodes already failed
+fast, but the router still entered `ask_user` and the scanner still fabricated a
+label:
+
+- **Routing gate (Task 3 / R3)** — `lib/apply/graph.ts` `routeAfter` now gates
+  `map -> ask_user` and `verify -> fill` on
+  `answerableMissingFields(state.missing_fields).length > 0` instead of the raw
+  `missing_fields.length`. A run whose only "missing" fields are uploads /
+  unlabeled controls no longer enters `ask_user`; it falls through to `fill`,
+  which fails fast with an actionable `field_not_found` reason. Terminal failure
+  still closes through `reflect` (no dangling `wait-for-*` step).
+- **Inngest guard (Task 3 / R3)** — before the `missing_info` wait,
+  `lib/apply/inngest.ts` asserts at least one answerable field; if none, it flips
+  the run to `status:"failed"` with `failure_reason:"field_not_found"` instead of
+  parking on `wait-for-missing-info-answer-*` until the 24h timeout.
+- **Scan fallback (Task 2 / R2)** — `lib/apply/browser/scan.ts` no longer invents
+  a `Question N` label for a generic/placeholder control with no readable `name`.
+  It keeps the label `""`, so the field is treated as unanswerable (the dialog
+  falls back to the field key) instead of arming a pause on a question the user
+  never asked.
+
+Verification:
+- `npx tsc --noEmit`: pass.
+- `npm test`: **447 tests, 446 passed, 1 failed** — the single failure is the same
+  pre-existing free-plan allowance assertion in
+  `tests/phase6_apply_automation.test.mjs`; unrelated to the v2 engine.
+- New behavioural cover in `tests/phase7_v2_human_pause_labels.test.mjs`:
+  `routeAfter` pause-gating (answerable vs upload/unlabeled/empty) and the scan
+  empty-label fallback; the `phase1_v2_skeleton` routing stub was updated to
+  supply a genuinely answerable missing field.
+- Live DRY_RUN not re-run this pass: Browserbase free-plan minutes remain
+  exhausted (HTTP 402 from the prior attempt), so a clean end-to-end `dry_run`
+  re-proof is still pending account capacity.
+
+### Phone widget fill + end-to-end DRY_RUN proof (2026-12-09)
+
+Closes the out-of-spec blocker the live run surfaced: Workable's **Phone** field is
+an `intl-tel-input` widget that defaults to US (+1) and reformats anything typed,
+so a raw value write could never read back. Fix in
+`lib/automation/browserLayer.ts`:
+
+- New `describeIntlTelWidget` / `fillIntlTelWidget`, called from `groundedType`
+  when `{ matchDigits }` is set (tel / phone). It detects the widget
+  (`.iti` wrapper + `.iti__tel-input` + `button.iti__selected-country`), resolves
+  the country from the value's dial-code prefix by longest match against
+  `li.iti__country[data-dial-code]`, switches the widget to that country (the
+  country list is rendered-but-collapsed, so CDP clicks fail with
+  "Node does not have a layout object" — an in-page synthetic `.click()` works),
+  types the NATIONAL number with real key events, then verifies by reconstructing
+  the E.164 digits (`selected dial + visible national digits`) instead of a plain
+  string compare. Returns `null` for non-widget inputs so the generic
+  direct-type / click-first / keyboard strategies still run.
+- Diagnostic sequence confirmed live first: with `li[data-iso2=pk]` selected the
+  widget shows `Pakistan / +92` and typing `3488216717` reads back `348 8216717`
+  (→ dial `92` + `3488216717` = `923488216717`, the requested value).
+
+Verification:
+- `npx tsc --noEmit`: pass.
+- `npm test`: **448 tests, 447 passed, 1 failed** — the single failure is the same
+  pre-existing free-plan allowance assertion (expected 10, configured 5) in
+  `tests/phase6_apply_automation.test.mjs`; unrelated to the v2 engine.
+- New behavioural cover in `tests/part3_form_filling.test.mjs`: an `intl-tel-input`
+  mock asserts `strategy:"intl_tel_widget"`, read-back `"348 8216717"`, and that
+  the widget was switched off its US default to `selectedDial:"92"`.
+- **Live DRY_RUN (Workable/Devsinc, job `c805642e`, application `6e0a8476`)** —
+  green end-to-end for the first time:
+
+  ```
+  prepare#1   platform=workable, canonical=.../FB6819D66A/apply/, has_resume=true, saved_answers=20
+  open#1      Opened and classified apply_form page; session created.
+  resolve#1   Resolved application form with 8 field(s) after 1 attempt(s).
+  scan#1      Collected 11 form field(s) in 2 scroll step(s)
+  map#1       Mapped 8 field(s); 0 required answer(s) need review.
+  fill#1      Verified 6/8 mapped field(s); 0 required field(s) unresolved.   ← Phone now fills (was 5/8, 1 unresolved)
+  verify#1    Freshly verified all 6 required field(s).
+  submit#1    Submit click blocked by the DRY_RUN guard; no application was submitted.
+  reflect#1   Dry-run completed; engine reached the submit node without submitting.
+  ```
+  Final status `dry_run`; no `field_not_found`, no dangling `wait-for-*` step.
+
 ## LATEST VERIFICATION — 2026-12-08 (live DRY_RUN)
 
 - `npx tsc --noEmit`: pass.

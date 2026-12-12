@@ -23,10 +23,14 @@ export const FAILURE_REASONS = [
   "cdp_connect_failed",
   "session_expired",
   "captcha",
+  "login",
   "overlay_blocked",
+  "click_failed",
   "field_not_found",
   "wrong_page_listing",
   "job_mismatch",
+  "job_closed",
+  "submit_failed",
   "llm_failed",
   "timeout",
   "db_error",
@@ -40,10 +44,14 @@ export const FAILURE_REASON_LABELS: Record<FailureReason, string> = {
   cdp_connect_failed: "CDP connection failed",
   session_expired: "Browser session expired",
   captcha: "CAPTCHA verification required",
+  login: "Login required to apply",
   overlay_blocked: "Page overlay blocked the form",
+  click_failed: "Target element could not be clicked",
   field_not_found: "Form field not found",
   wrong_page_listing: "Wrong page (job board listing)",
   job_mismatch: "Job posting does not match selected job",
+  job_closed: "Job posting is closed or no longer available",
+  submit_failed: "Submission was not confirmed by the site",
   llm_failed: "AI model call failed",
   timeout: "Operation timed out",
   db_error: "Application data/setup error",
@@ -275,6 +283,32 @@ export function classifyFailureReason(
     if (error.name === "AutomationFormNotFoundError") return "field_not_found";
   }
 
+  // An explicit AutomationError code is authoritative and must never be
+  // degraded to "unknown" by the text heuristics below. Subclasses above
+  // (WrongPageListingError/JobMismatchError/OverlayBlockedError) resolve first
+  // because their names carry a more specific reason than their inherited code.
+  if (error instanceof AutomationError) {
+    switch (error.code) {
+      case "JOB_CLOSED":
+        return "job_closed";
+      case "LOGIN_REQUIRED":
+        return "login";
+      case "CAPTCHA_REQUIRED":
+        return "captcha";
+      case "PAGE_LOAD_TIMEOUT":
+        return "timeout";
+      case "FORM_NOT_FOUND":
+        return "field_not_found";
+      case "LLM_ERROR":
+        return "llm_failed";
+      case "BROWSER_SESSION_FAILED":
+      case "CAPTCHA_SESSION_EXPIRED":
+        return "session_expired";
+      default:
+        break;
+    }
+  }
+
   const text = errorText(error).toLowerCase();
   if (/\bdb_error\b/.test(text)) return "db_error";
   if (/\bapplication_not_found\b/.test(text)) return "application_not_found";
@@ -283,6 +317,15 @@ export function classifyFailureReason(
   }
   if (/job_mismatch|does not match the selected job|contradicts the job record/.test(text)) {
     return "job_mismatch";
+  }
+  if (/job.*closed|position.*filled|no longer accepting|no longer available|posting.*(removed|expired)|listing.*expired/.test(text)) {
+    return "job_closed";
+  }
+  if (/sign\s+in\s+to\s+apply|log\s+in\s+to\s+apply|sign\s+in\s+to\s+continue|log\s+in\s+to\s+continue|must\s+be\s+logged\s+in|create\s+an\s+account\s+to\s+apply/.test(text)) {
+    return "login";
+  }
+  if (/did not (show|provide|return) confirmation|no confirmation|not confirmed|unconfirmed|without confirmation/.test(text)) {
+    return "submit_failed";
   }
   if (/cdp.*websocket|websocket.*failed|cdp.*connect|econnrefused|econnreset|failed to connect/.test(text)) {
     return "cdp_connect_failed";
@@ -295,6 +338,9 @@ export function classifyFailureReason(
   }
   if (/overlay|cookie.*banner|consent.*banner|intercept.*pointer|obscured|overlay_blocked/.test(text)) {
     return "overlay_blocked";
+  }
+  if (/could not be clicked|not clickable|element is not attached|node.*detached|detached from/.test(text)) {
+    return "click_failed";
   }
   if (/field.*not found|form.*(not found|not visible)|no application form|element.*not found|could not find.*form/.test(text)) {
     return "field_not_found";

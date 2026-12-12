@@ -24,6 +24,8 @@ export type SituationId =
   | "listing_not_form"
   | "cookie_overlay"
   | "answer_not_persisted"
+  | "phone_country_unknown"
+  | "field_validation_error"
   | "field_unresolved"
   | "pause_waiting_on_human"
   | "dry_run_guard";
@@ -42,6 +44,10 @@ export interface SituationSignals {
   unresolvedFieldLabels?: string[];
   /** Fields that were typed but did not read back (e.g. a React revert). */
   unverifiedFieldKeys?: string[];
+  /** Inline validation errors read from the live form (message + kind). */
+  validationErrors?: Array<{ message: string; kind: string }>;
+  /** True when a phone field's country could not be resolved (ask the user). */
+  phoneCountryNeeded?: boolean;
   /** True once the run is at the final submit decision. */
   atSubmit?: boolean;
   /** True while the run is DRY_RUN; the final Submit click must be blocked. */
@@ -155,6 +161,40 @@ export const SITUATIONS: readonly SituationSpec[] = [
         intent: "the field refuses direct writes",
         action: "focus, clear, type per character, then confirm the value survives",
         expected: "the value persists after a re-render",
+      },
+    ],
+  },
+  {
+    id: "phone_country_unknown",
+    when: "a phone field's country code could not be resolved from the profile or the number",
+    detect: (s) => Boolean(s.phoneCountryNeeded),
+    ladder: [
+      {
+        intent: "the number must be sent with the correct country dial code",
+        action: "infer the country from the address, else from the number's own prefix",
+        expected: "the phone is typed as E.164 and passes the site's format check",
+      },
+      {
+        intent: "no trusted country can be derived",
+        action: "pause and ask the user for their country / full phone number",
+        expected: "the run waits in awaiting_user instead of guessing a country",
+      },
+    ],
+  },
+  {
+    id: "field_validation_error",
+    when: "the form shows an inline validation error on a filled field",
+    detect: (s) => (s.validationErrors?.length ?? 0) > 0,
+    ladder: [
+      {
+        intent: "the site rejected the typed value (e.g. phone too long, bad format)",
+        action: "re-format the value for that field and re-type it, then re-read the error",
+        expected: "the inline error clears on a fresh observation",
+      },
+      {
+        intent: "the value cannot be made valid automatically",
+        action: "pause and surface the exact field error to the user",
+        expected: "the user corrects the field and the run resumes",
       },
     ],
   },

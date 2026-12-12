@@ -59,15 +59,22 @@ export async function emitApplicationEvent(params: {
   metadata?: Record<string, unknown>;
 }): Promise<void> {
   const supabase = createAdminClient();
-  const { error } = await supabase.from("application_events").insert({
-    application_id: params.applicationId,
-    user_id: params.userId,
-    event_type: params.eventType,
-    message: params.message,
-    step_key: params.stepKey,
-    attempt: params.attempt ?? 1,
-    metadata: params.metadata ?? {},
-  });
+  // (application_id, step_key, attempt) is unique
+  // (application_events_attempt_dedupe_idx). Write idempotently so a resumed run,
+  // an Inngest step replay, or a node that legitimately runs more than once can
+  // never abort the application with a duplicate-key error — the existing row wins.
+  const { error } = await supabase.from("application_events").upsert(
+    {
+      application_id: params.applicationId,
+      user_id: params.userId,
+      event_type: params.eventType,
+      message: params.message,
+      step_key: params.stepKey,
+      attempt: params.attempt ?? 1,
+      metadata: params.metadata ?? {},
+    },
+    { onConflict: "application_id,step_key,attempt", ignoreDuplicates: true }
+  );
   if (error) {
     throw new Error(
       `Could not write application event ${params.eventType}: ${error.message}`

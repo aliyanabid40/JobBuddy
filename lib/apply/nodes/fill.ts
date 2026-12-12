@@ -9,6 +9,7 @@ import {
   type ResumeFilePayload,
 } from "../../automation/formFillerEngine.ts";
 import { createAdminClient } from "../../supabase/admin.ts";
+import type { FieldMapping } from "../../automation-types.ts";
 import { withApplyBrowserSession } from "../browser/session.ts";
 import { decisionLineFor } from "../playbook.ts";
 import type { AiApplyStateType } from "../state.ts";
@@ -74,19 +75,60 @@ export async function fillNode(state: AiApplyStateType): Promise<Partial<AiApply
         )
     )
     .map((record) => record.fieldKey);
+  const validationErrors = result.validationErrors ?? [];
+  const phoneCountryNeeded = Boolean(result.phoneCountryNeeded);
+
+  // A phone with an unknown country is answerable by the user: surface it as a
+  // missing field so the run pauses in awaiting_user instead of getting stuck.
+  const phoneMissing: FieldMapping[] = phoneCountryNeeded
+    ? state.scanned_fields
+        .filter((field) => field.category === "phone" || field.type === "tel")
+        .map<FieldMapping>((field) => ({
+          fieldKey: field.key,
+          label: field.label || "Phone number",
+          fieldType: field.type,
+          category: "phone",
+          profileKey: "phone",
+          value: null,
+          source: "none",
+          status: "missing",
+          required: true,
+          options: field.options,
+          missing: true,
+        }))
+    : [];
+  const phoneKeys = new Set(phoneMissing.map((field) => field.fieldKey));
+
+  // Phone-format errors are handled by the country pause, so they must not be
+  // counted as terminal failures.
+  const nonPhoneValidation = validationErrors.filter((error) => error.kind !== "phone");
   const unresolvedRequired = new Set([
-    ...requiredFillFailures,
-    ...result.missingFields.map((field) => field.fieldKey),
+    ...requiredFillFailures.filter((key) => !phoneKeys.has(key)),
+    ...result.missingFields.map((field) => field.fieldKey).filter((key) => !phoneKeys.has(key)),
   ]).size;
-  const failed = unresolvedRequired > 0;
+  const failed = unresolvedRequired > 0 || nonPhoneValidation.length > 0;
 
   const decisionLine = decisionLineFor({
     unverifiedFieldKeys: requiredFillFailures,
     unresolvedFieldLabels: result.missingFields.map((field) => field.label),
+    validationErrors: validationErrors.map((error) => ({
+      message: error.message,
+      kind: error.kind,
+    })),
+    phoneCountryNeeded,
     attempts: state.attempts_per_step?.["fill"] ?? 0,
   });
+  const validationSummary =
+    validationErrors.length > 0
+      ? ` Form validation error(s): ${validationErrors
+          .map((error) => `${error.message} [${error.kind}]`)
+          .join("; ")}.`
+      : phoneCountryNeeded
+        ? " Phone country could not be resolved from the profile; the user must supply it."
+        : "";
   const summary =
     `Verified ${result.records.filter((record) => record.success).length}/${result.records.length} mapped field(s); ${unresolvedRequired} required field(s) unresolved.` +
+    validationSummary +
     (decisionLine ? ` | ${decisionLine}` : "");
 
   return {
@@ -96,7 +138,8 @@ export async function fillNode(state: AiApplyStateType): Promise<Partial<AiApply
     filled_fields_verified: Object.fromEntries(
       result.records.map((record) => [record.fieldKey, record.success])
     ),
-    missing_fields: result.missingFields,
+    missing_fields: [...result.missingFields, ...phoneMissing],
+    ...(phoneCountryNeeded && !failed ? { pause_kind: "missing_info" as const } : {}),
     observations: result.observations.map((observation) => ({
       step_no: stepNo,
       url: state.active_page_url,

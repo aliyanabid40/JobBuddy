@@ -831,6 +831,25 @@ async function handleCaptchaBlocker(
   throw new BlockerDetectedError("captcha", afterSubmit);
 }
 
+/**
+ * Give Browserbase's built-in solver a bounded chance to clear a CAPTCHA that is
+ * already on screen. Returns true once the visible challenge disappears, and
+ * false on timeout or solver failure. It never interacts with, bypasses, or
+ * reloads the challenge itself — a failure is handed to the human gate instead.
+ */
+export async function solveVisibleCaptchaWithBuiltInSolver(
+  page: Page
+): Promise<boolean> {
+  const challengeVisible = await hasVisibleCaptchaChallenge(page).catch(() => false);
+  if (!challengeVisible) return true;
+  const monitor = await monitorBrowserbaseCaptchaSolver(page);
+  const result = await waitForBuiltInCaptchaSolver({
+    monitor,
+    isChallengeVisible: () => hasVisibleCaptchaChallenge(page),
+  });
+  return result.solved;
+}
+
 // ─── 1. Session lifecycle ────────────────────────────────────────────────────
 
 function authFailureError(): AutomationError {

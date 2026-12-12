@@ -14,6 +14,7 @@ import {
   type BaseCheckpointSaver,
 } from "@langchain/langgraph";
 import { AiApplyState, type AiApplyStateType, type ApplyNodeName } from "./state.ts";
+import { answerableMissingFields } from "../applications/mapProfileToFields.ts";
 import { buildStepLog, enforceStepCap } from "./nodes/helpers.ts";
 import { prepare } from "./nodes/prepare.ts";
 import { openNode } from "./nodes/open.ts";
@@ -155,15 +156,22 @@ export function routeAfter(state: AiApplyStateType): ApplyNodeName | typeof END 
     case "scan":
       return "map";
     case "map":
-      // If there are truly missing required fields, pause for the user.
-      return state.missing_fields.length > 0 ? "ask_user" : "fill";
+      // Pause only when the dialog can actually show the user a question to
+      // answer. Uploads / unlabeled controls cannot be answered there, so a
+      // human pause on them would leave the run waiting on nothing — fall
+      // through to fill, which fails fast with an actionable reason instead.
+      return answerableMissingFields(state.missing_fields).length > 0
+        ? "ask_user"
+        : "fill";
     case "ask_user":
       return "fill";
     case "fill":
       return "verify";
     case "verify":
-      // If verification found still-missing required fields, loop back to fill.
-      return state.missing_fields.length > 0 ? "fill" : "submit";
+      // Loop back to fill only when there is an answerable field to retry.
+      return answerableMissingFields(state.missing_fields).length > 0
+        ? "fill"
+        : "submit";
     case "submit":
       return "confirm";
     case "confirm":

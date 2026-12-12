@@ -88,11 +88,55 @@ export function sanitizeFieldLabel(rawLabel: string): string {
   return clean;
 }
 
+/**
+ * UI boilerplate that ATS forms use as an input/textarea placeholder ("Type your
+ * response…", "Enter here", "Select an option"). These are not questions, so a
+ * field whose only available text is one of these must never surface to the
+ * human as a "missing answer".
+ */
+const GENERIC_LABEL_PATTERNS: readonly RegExp[] = [
+  /^type\s+(your\s+)?(response|answer|message)$/i,
+  /^your\s+(response|answer|message)$/i,
+  /^(type|enter|write)\s+here$/i,
+  /^enter\s+(your\s+)?(response|answer|text|value|message)$/i,
+  /^(response|answer|message|input|value)$/i,
+  /^please\s+(type|enter|select|choose|specify)$/i,
+  /^(select|choose)(\s+an?\s+option)?$/i,
+  /^(required|optional|n\/a|none|textarea|text\s*box)$/i,
+];
+
+/** True when a label is empty or only placeholder boilerplate (not a question). */
+export function isGenericFieldLabel(rawLabel: string | null | undefined): boolean {
+  const clean = sanitizeFieldLabel(rawLabel ?? "")
+    .replace(/[\s*:.\u2026]+$/g, "")
+    .trim();
+  if (clean.length < 3) return true;
+  return GENERIC_LABEL_PATTERNS.some((pattern) => pattern.test(clean));
+}
+
 export function getFieldDisplayLabel(
   fieldKey: string,
   label?: string | null
 ): string {
-  return sanitizeFieldLabel(label ?? "") || fieldKey || "Unnamed field";
+  const clean = sanitizeFieldLabel(label ?? "");
+  if (clean && !isGenericFieldLabel(clean)) return clean;
+  return fieldKey || "Unnamed field";
+}
+
+/**
+ * A missing field the user can actually answer in the missing-info dialog.
+ * File uploads cannot be typed into the dialog, and a field with no readable
+ * question cannot be answered at all — neither may trigger a human pause.
+ */
+export function isAnswerableMissingField(field: FieldMapping): boolean {
+  if (field.fieldType === "file") return false;
+  if (field.required === false) return false;
+  return !isGenericFieldLabel(field.label ?? "");
+}
+
+/** Filter a missing-field list to the entries the dialog can actually render. */
+export function answerableMissingFields(fields: FieldMapping[]): FieldMapping[] {
+  return fields.filter(isAnswerableMissingField);
 }
 
 export function fieldDisplayLabelMatches(

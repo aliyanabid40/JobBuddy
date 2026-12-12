@@ -30,10 +30,29 @@ export async function openNode(state: AiApplyStateType): Promise<Partial<AiApply
       });
       const cookie = await dismissCookieBanner(page, stagehand);
       const observation = await observeApplyPage(page);
-      const classification = await classifyPage(page, {
+      let classification = await classifyPage(page, {
         statusCode: response?.status(),
         expectedPlatform: requireDetectedPlatform(state.platform),
       });
+
+      // AI-first: when the page looks like a CAPTCHA, give Browserbase's built-in
+      // solver a bounded chance before handing the challenge to the human. Only a
+      // genuinely unsolved challenge becomes a human pause.
+      let captchaSolvedByAi = false;
+      if (classification.pageClass === "captcha") {
+        const { solveVisibleCaptchaWithBuiltInSolver } = await import(
+          "../../automation/browser.ts"
+        );
+        captchaSolvedByAi = await solveVisibleCaptchaWithBuiltInSolver(page).catch(
+          () => false
+        );
+        if (captchaSolvedByAi) {
+          classification = await classifyPage(page, {
+            statusCode: response?.status(),
+            expectedPlatform: requireDetectedPlatform(state.platform),
+          });
+        }
+      }
 
       const pauseKind: AiApplyStateType["pause_kind"] =
         classification.pageClass === "captcha"
@@ -76,10 +95,14 @@ export async function openNode(state: AiApplyStateType): Promise<Partial<AiApply
         elementCount: observation.elements.length,
         pauseKind,
         decisionLine,
+        captchaSolvedByAi,
       };
     }
   );
   const paused = result.pauseKind !== "none";
+  const captchaNote = result.captchaSolvedByAi
+    ? " Built-in CAPTCHA solver cleared the challenge."
+    : "";
   return {
     current_step: "open",
     step_count: stepNo,
@@ -95,6 +118,7 @@ export async function openNode(state: AiApplyStateType): Promise<Partial<AiApply
         url: result.pageUrl,
         summary:
           `Classified page as ${result.pageClass}; observed ${result.elementCount} interactive element(s).` +
+          captchaNote +
           (result.decisionLine ? ` | ${result.decisionLine}` : ""),
         elements_count: result.elementCount,
         captured_at: new Date().toISOString(),
@@ -105,7 +129,8 @@ export async function openNode(state: AiApplyStateType): Promise<Partial<AiApply
         stepNo,
         "open",
         "open_session_and_navigate",
-        `Opened and classified ${result.pageClass} page; session ${reused ? "reattached" : "created"}.`,
+        `Opened and classified ${result.pageClass} page; session ${reused ? "reattached" : "created"}.` +
+          captchaNote,
         "success"
       ),
     ],

@@ -21,6 +21,8 @@ import {
   type ObservablePage,
   type PageObservation,
 } from "./browserLayer.ts";
+import { readFieldValidationErrors, type FieldValidationError } from "./fieldValidation.ts";
+import { normalizePhone } from "./phone.ts";
 import type {
   ApplyProfileSnapshot,
   DetectedField,
@@ -46,6 +48,10 @@ export interface FormFillingEngineResult {
   records: FillFieldRecord[];
   observations: PageObservation[];
   allMappedFilled: boolean;
+  /** Inline validation errors left on the form after filling, if any. */
+  validationErrors?: FieldValidationError[];
+  /** True when a phone field could not be resolved to a country (ask the user). */
+  phoneCountryNeeded?: boolean;
 }
 
 export interface ResumeFilePayload {
@@ -357,6 +363,7 @@ export async function fillFormFromResume(input: {
   const missingFields: FieldMapping[] = [];
   const records: FillFieldRecord[] = [];
   const observations: PageObservation[] = [];
+  let phoneCountryNeeded = false;
 
   for (const mapping of resolvedMappings) {
     const field = input.fields.find((f) => f.key === mapping.fieldKey);
@@ -369,7 +376,15 @@ export async function fillFormFromResume(input: {
       continue;
     }
 
-    const value = String(mapping.value);
+    let value = String(mapping.value);
+    if (field.type === "tel" || mapping.category === "phone") {
+      const normalized = normalizePhone(value, { location: input.profile.location });
+      if (normalized.e164) {
+        value = normalized.e164;
+      } else if (normalized.needsCountry) {
+        phoneCountryNeeded = true;
+      }
+    }
     let record: FillFieldRecord;
 
     if (field.type === "file" || mapping.category === "resume") {
@@ -443,7 +458,8 @@ export async function fillFormFromResume(input: {
       const res = await groundedType(
         input.page,
         { selector: field.selector, label: field.label, name: field.key },
-        normalizedValue
+        normalizedValue,
+        { matchDigits: field.type === "tel" || mapping.category === "phone" }
       );
       observations.push(res.observation);
       record = {
@@ -470,13 +486,23 @@ export async function fillFormFromResume(input: {
     }
   }
 
+  const validationErrors = await readFieldValidationErrors(
+    input.page,
+    input.fields.map((f) => ({ key: f.key, selector: f.selector }))
+  );
+
   return {
     mappings: resolvedMappings,
     filledFields,
     missingFields,
     records,
     observations,
-    allMappedFilled: records.every((r) => r.success) && missingFields.length === 0,
+    allMappedFilled:
+      records.every((r) => r.success) &&
+      missingFields.length === 0 &&
+      validationErrors.length === 0,
+    validationErrors,
+    phoneCountryNeeded,
   };
 }
 

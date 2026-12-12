@@ -54,6 +54,7 @@ import {
   isTakingLongerThanUsual,
 } from "@/lib/applications/progressDisplay";
 import type { FieldMapping } from "@/lib/automation-types";
+import { answerableMissingFields } from "@/lib/applications/mapProfileToFields";
 import { BrowserbaseSessionActions } from "@/components/applications/browserbase-session-actions";
 import { SmartText } from "@/components/ui/smart-text";
 import { shortenJobTitle, summarizeLocations } from "@/lib/text/smartText";
@@ -159,17 +160,50 @@ const STEPPER_STAGES = [
 /** Maps DB status strings to the current 0-based stepper index. */
 const STATUS_TO_STEP_INDEX: Record<string, number> = {
   queued: 0,
-  scanning: 1,
+  scanning: 2,
   detecting_fields: 2,
   missing_info: 3,
   ready_to_fill: 3,
   ready: 3,
-  in_progress: 4,
+  in_progress: 0,
   submitted: 6,
   failed: -1,
   cancelled: -1,
   dry_run: 6,
 };
+
+/**
+ * Maps an AI Apply node (from `application_events.step_key` / `event_type`) to the
+ * stepper stage it belongs to. This lets the stepper follow the agent's REAL
+ * progress (open -> scan -> map -> fill -> submit -> confirm) instead of jumping
+ * straight to "Filling form" from the coarse DB status.
+ */
+const NODE_TO_STEP_INDEX: Record<string, number> = {
+  prepare: 0,
+  open: 1,
+  resolve: 1,
+  scan: 2,
+  map: 3,
+  ask_user: 3,
+  fill: 4,
+  verify: 4,
+  submit: 5,
+  confirm: 5,
+  reflect: 6,
+};
+
+function stepperIndexFromEvent(
+  event: { event_type?: string | null; step_key?: string | null } | null
+): number | null {
+  if (!event) return null;
+  const raw = event.step_key ?? event.event_type ?? null;
+  if (!raw) return null;
+  const node = raw.startsWith("apply.node.")
+    ? raw.slice("apply.node.".length)
+    : raw;
+  const index = NODE_TO_STEP_INDEX[node];
+  return typeof index === "number" ? index : null;
+}
 
 const IN_FLIGHT_STATUSES = new Set([
   "queued",
@@ -344,6 +378,7 @@ export function ApplyDialog({
   const router = useRouter();
   const [appData, setAppData] = React.useState<ApplicationRow | null>(null);
   const [latestEventMessage, setLatestEventMessage] = React.useState<string | null>(null);
+  const [latestEventStepIndex, setLatestEventStepIndex] = React.useState<number | null>(null);
   const [realtimeUnavailable, setRealtimeUnavailable] = React.useState(false);
   const [showMissingInfoDialog, setShowMissingInfoDialog] = React.useState(false);
   const [showAutoCoverLetter, setShowAutoCoverLetter] = React.useState(false);
@@ -400,7 +435,15 @@ export function ApplyDialog({
 
   const appStatus = appData?.status ?? null;
   const statusMessage = latestEventMessage ?? appData?.status_message ?? null;
-  const currentStep = appStatus ? STATUS_TO_STEP_INDEX[appStatus] ?? 0 : 0;
+  // Terminal statuses win; otherwise the stepper follows the real per-node events
+  // emitted by the engine, falling back to the coarse DB status until events arrive.
+  const currentStep = !appStatus
+    ? 0
+    : appStatus === "submitted" || appStatus === "dry_run"
+      ? 6
+      : appStatus === "failed" || appStatus === "cancelled"
+        ? -1
+        : latestEventStepIndex ?? STATUS_TO_STEP_INDEX[appStatus] ?? 0;
   const missingFieldsList: FieldMapping[] = appData?.missing_fields ?? [];
 
   // ── On open: Check existing application state ──────────────────────────────
@@ -440,6 +483,7 @@ export function ApplyDialog({
             updated_at: body.updated_at ?? null,
           });
           setLatestEventMessage(null);
+          setLatestEventStepIndex(null);
           setPhase(phaseFromStatus(body.status || "queued"));
         }
       } catch {
@@ -466,6 +510,7 @@ export function ApplyDialog({
         setPhase(phaseFromStatus(row.status));
         const latestEvent = Array.isArray(result.events) ? result.events.at(-1) : null;
         if (latestEvent?.message) setLatestEventMessage(latestEvent.message);
+        setLatestEventStepIndex(stepperIndexFromEvent(latestEvent));
       } catch {
         // Realtime remains active; the next fallback poll can recover state.
       }
@@ -499,8 +544,18 @@ export function ApplyDialog({
           filter: `application_id=eq.${applicationId}`,
         },
         (payload: unknown) => {
-          const row = (payload as { new?: { message?: string } }).new;
+          const row = (
+            payload as {
+              new?: {
+                message?: string;
+                event_type?: string | null;
+                step_key?: string | null;
+              };
+            }
+          ).new;
           if (row?.message) setLatestEventMessage(row.message);
+          const index = stepperIndexFromEvent(row ?? null);
+          if (index !== null) setLatestEventStepIndex(index);
         }
       )
       .subscribe((status: string) => setRealtimeUnavailable(status !== "SUBSCRIBED"));
@@ -706,6 +761,7 @@ export function ApplyDialog({
           job_url: url,
         });
         setLatestEventMessage(null);
+        setLatestEventStepIndex(null);
         setPhase(phaseFromStatus(status));
         window.dispatchEvent(new Event("application-credit-updated"));
       } else {
@@ -1009,7 +1065,7 @@ export function ApplyDialog({
             applicationId={applicationId}
             jobTitle={roleLabel}
             company={companyLabel}
-            missingFields={missingFieldsList}
+            missingFields={answerableMissingFields(missingFieldsList)}
             onSaved={() => {
               setPhase("tracking");
             }}

@@ -191,6 +191,15 @@ export async function preSubmitVerifyRequiredFields(
 const CONFIRMATION_TEXT_REGEX =
   /(thank you for applying|application (?:has been )?(?:received|submitted)|we have received your application|application confirmed|successfully submitted)/i;
 
+/**
+ * Bounded confirmation polling. Employer backends (e.g. Workable ATS) frequently
+ * render the confirmation page/redirect a few seconds AFTER the submit click, so
+ * a single fixed wait races ahead of the real submission and wrongly reports
+ * "unconfirmed" -> submit_failed while the form is still submitting.
+ */
+export const CONFIRM_POLL_INTERVAL_MS = 1500;
+export const CONFIRM_MAX_POLLS = 12;
+
 const REFERENCE_NUMBER_REGEX =
   /(?:reference|confirmation|application)\s*(?:(?:number|id|code|#)\s*[:#-]?\s*|[:#]\s*)((?=[A-Z0-9-]*\d)[A-Z0-9]{2,20}(?:-[A-Z0-9]{2,12})*)/i;
 
@@ -232,6 +241,28 @@ export async function extractConfirmationEvidence(
     screenshot_ref: postSubmitObservation.screenshotRef,
     captured_at: postSubmitObservation.capturedAt,
   };
+}
+
+/**
+ * Poll the page for confirmation evidence until it appears or a bounded budget
+ * is exhausted. Uses `page.waitForTimeout` when available (real pages) and stays
+ * mock-safe (no-op mocks terminate via the CONFIRM_MAX_POLLS cap).
+ */
+export async function awaitConfirmationEvidence(
+  page: ObservablePage,
+  preSubmitUrl: string
+): Promise<{ observation: PageObservation; evidence: ConfirmationEvidence | null }> {
+  await page.waitForTimeout?.(CONFIRM_POLL_INTERVAL_MS);
+  let observation = await observePageState(page, { captureScreenshot: true });
+  let evidence = await extractConfirmationEvidence(page, observation, preSubmitUrl);
+
+  for (let poll = 1; !evidence && poll < CONFIRM_MAX_POLLS; poll += 1) {
+    await page.waitForTimeout?.(CONFIRM_POLL_INTERVAL_MS);
+    observation = await observePageState(page, { captureScreenshot: true });
+    evidence = await extractConfirmationEvidence(page, observation, preSubmitUrl);
+  }
+
+  return { observation, evidence };
 }
 
 export interface SafeSubmitResult {
@@ -296,9 +327,10 @@ export async function safeSubmitAndConfirm(
     };
   }
 
-  await page.waitForTimeout?.(1000);
-  const postSubmitObservation = await observePageState(page, { captureScreenshot: true });
-  const evidence = await extractConfirmationEvidence(page, postSubmitObservation, preSubmitUrl);
+  const { observation: postSubmitObservation, evidence } = await awaitConfirmationEvidence(
+    page,
+    preSubmitUrl
+  );
 
   if (!evidence) {
     // Rule 8: No proof = "unconfirmed", NEVER "success"

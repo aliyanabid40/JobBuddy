@@ -42,7 +42,18 @@ test("graph executes nodes in order and routes required fields through ask_user"
           current_step: name,
           step_count: state.step_count + 1,
           status: name === "reflect" ? "completed" : "running",
-          ...(name === "map" ? { missing_fields: [{ key: "required" }] } : {}),
+          ...(name === "map"
+            ? {
+                missing_fields: [
+                  {
+                    fieldKey: "why",
+                    label: "Why do you want this role?",
+                    fieldType: "textarea",
+                    required: true,
+                  },
+                ],
+              }
+            : {}),
           ...(name === "ask_user" ? { missing_fields: [] } : {}),
         };
       },

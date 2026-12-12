@@ -26,9 +26,13 @@ test("Part 2a: forced failures produce every canonical failure_reason", () => {
     [new Error("Browserbase session s-1 is not RUNNING (status=COMPLETED)"), "fill-form-1", undefined, "session_expired"],
     [new Error("Challenge blocked"), "scan-form-fields", "captcha", "captcha"],
     [new Error("Cookie consent overlay_blocked form interaction"), "scan-form-fields", undefined, "overlay_blocked"],
+    [new Error("Matched element could not be clicked"), "submit", undefined, "click_failed"],
     [new Error("Could not find form field email"), "fill-form-1", undefined, "field_not_found"],
     [new Error("[wrong_page_listing] Page classified as job_list"), "scan-form-fields", undefined, "wrong_page_listing"],
     [new Error("[job_mismatch] Expected job Senior Engineer"), "scan-form-fields", undefined, "job_mismatch"],
+    [new AutomationError("JOB_CLOSED", "The application page is closed or no longer available."), "open-and-classify-page", undefined, "job_closed"],
+    [new AutomationError("LOGIN_REQUIRED", "Login is required for this application."), "open-and-classify-page", undefined, "login"],
+    [new Error("The employer site did not show confirmation evidence."), "confirm", undefined, "submit_failed"],
     [new Error("OpenAI LLM rate limit 429 exceeded"), "scan-form-fields", undefined, "llm_failed"],
     [new Error("Navigation timed out after 30000ms"), "scan-form-fields", "timeout", "timeout"],
     [new SubmitContextLoadError("db_error", "app-123"), "load-submit-context", undefined, "db_error"],
@@ -45,6 +49,30 @@ test("Part 2a: forced failures produce every canonical failure_reason", () => {
   for (const required of FAILURE_REASONS.filter((r) => r !== "unknown")) {
     assert.ok(seen.has(required), `Missing test coverage for failure_reason=${required}`);
   }
+});
+
+test("Part 2a-ii: an explicit AutomationError.code outranks the text heuristics", () => {
+  // Regression: a closed-or-404 page throws AutomationError(JOB_CLOSED) whose
+  // message matches no legacy regex. The code must drive the reason so the UI
+  // never shows "unknown (Automation error)".
+  assert.equal(
+    classifyFailureReason(
+      new AutomationError("JOB_CLOSED", "The application page is closed or no longer available.")
+    ),
+    "job_closed"
+  );
+  assert.equal(
+    classifyFailureReason(new AutomationError("LOGIN_REQUIRED", "Please sign in.")),
+    "login"
+  );
+  assert.equal(
+    classifyFailureReason(new AutomationError("CAPTCHA_REQUIRED", "A challenge was shown.")),
+    "captcha"
+  );
+  assert.equal(
+    classifyFailureReason(new Error("This job is no longer available.")),
+    "job_closed"
+  );
 });
 
 test("Part 2b: buildStructuredFailureLog preserves run_id, step, session_id, stack, and failure_reason", () => {

@@ -44,7 +44,7 @@ export async function confirmNode(
     current_step: "confirm",
     step_count: stepNo,
     status: confirmed ? "success" : "unconfirmed",
-    failure_reason: confirmed ? null : "unknown",
+    failure_reason: confirmed ? null : "submit_failed",
     step_log: [
       buildStepLog(
         stepNo,

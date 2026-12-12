@@ -35,8 +35,53 @@ import {
 } from "../applications/runs.ts";
 import { releaseApplyBrowserSession } from "./browser/session.ts";
 import { loadSavedAnswers } from "./context.ts";
+import { answerableMissingFields } from "../applications/mapProfileToFields.ts";
 
 const ACTIVE_DEADLINE_MS = 15 * 60 * 1000;
+
+/**
+ * Human-readable slug per graph node. Inngest step IDs are derived from these
+ * so the timeline shows what a step actually did ("open-and-classify-page")
+ * instead of an opaque "node-2". IDs stay stable across replays because the
+ * slug is a pure function of the node name.
+ */
+const NODE_STEP_SLUG: Record<ApplyNodeName, string> = {
+  prepare: "load-candidate-profile",
+  open: "open-and-classify-page",
+  resolve: "resolve-apply-url",
+  scan: "scan-form-fields",
+  map: "map-answers-to-fields",
+  ask_user: "pause-for-missing-info",
+  fill: "fill-form-fields",
+  verify: "verify-required-fields",
+  submit: "submit-application",
+  confirm: "confirm-submission",
+  reflect: "finalize-run",
+};
+
+/** Slug for a node name; unknown names fall back to a hyphenated form. */
+function nodeStepSlug(node: ApplyNodeName | string): string {
+  return NODE_STEP_SLUG[node as ApplyNodeName] ?? String(node).replace(/_/g, "-");
+}
+
+/** Human-readable label per node, used for timeline messages and metadata. */
+const NODE_LABELS: Record<ApplyNodeName, string> = {
+  prepare: "Loaded your profile",
+  open: "Opened the job page",
+  resolve: "Resolved the apply URL",
+  scan: "Scanned the application form",
+  map: "Matched your saved answers",
+  ask_user: "Waiting for missing information",
+  fill: "Filled the form fields",
+  verify: "Verified the required fields",
+  submit: "Submitted the application",
+  confirm: "Confirmed the submission",
+  reflect: "Finalized the run",
+};
+
+function nodeLabel(node: ApplyNodeName | string): string {
+  return NODE_LABELS[node as ApplyNodeName] ?? String(node).replace(/_/g, " ");
+}
 
 function checkpointState(
   value: unknown,
@@ -83,9 +128,13 @@ const applyRun = inngest.createFunction(
           ? "A captcha is blocking the application. Resume it from the dashboard."
           : reason === "login"
             ? "Login is required for this application. Apply manually."
-            : reason === "timeout"
-              ? "The application timed out. You can retry or apply manually."
-              : "The AI application failed. Your credit was returned.";
+            : reason === "job_closed"
+              ? "This job posting is closed or no longer available. Your credit was returned."
+              : reason === "submit_failed"
+                ? "The employer site did not confirm the submission. Check the application portal before retrying."
+                : reason === "timeout"
+                ? "The application timed out. You can retry or apply manually."
+                : "The AI application failed. Your credit was returned.";
 
       await updateApplicationStatus({
         applicationId,
@@ -204,19 +253,39 @@ const applyRun = inngest.createFunction(
       if (state.step_count === 0) return;
       const lastLog = state.step_log[state.step_log.length - 1];
       const nodeName = lastLog?.node ?? state.current_step;
-      await step.run(`record-${state.step_count}-${nodeName}`, async () => {
+      // A node can run more than once in a single run (e.g. `open` re-runs after a
+      // missing-info pause resume, or `fill` loops back from `verify`). Each pass is
+      // a distinct `attempt` so the (application_id, step_key, attempt) dedupe index
+      // records every execution instead of colliding on the same key.
+      const attempt =
+        state.step_log.filter((entry) => entry.node === nodeName).length || 1;
+      const summary = lastLog?.observation_summary?.trim();
+      const message =
+        summary && summary.length > 0 ? summary : `${nodeLabel(nodeName)}.`;
+      await step.run(`record-${state.step_count}-${nodeStepSlug(nodeName)}`, async () => {
         if (lastLog) await appendStepLog(state.run_id, lastLog);
         await emitApplicationEvent({
           applicationId,
           userId,
           eventType: `apply.node.${nodeName}`,
-          message: lastLog?.observation_summary ?? `Completed ${nodeName}`,
+          message,
           stepKey: nodeName,
+          attempt,
           metadata: {
             step_no: state.step_count,
             status: state.status,
+            node: nodeName,
+            label: nodeLabel(nodeName),
+            action: lastLog?.action ?? null,
+            result: lastLog?.result ?? null,
           },
         });
+        return {
+          node: nodeName,
+          step_no: state.step_count,
+          status: state.status,
+          message,
+        };
       });
     };
 
@@ -238,7 +307,7 @@ const applyRun = inngest.createFunction(
         interruptAfter: [nodeName],
       });
       const nodeResult = (await step.run(
-        `node-${state.step_count + 1}-${nodeName}`,
+        `step-${state.step_count + 1}-${nodeStepSlug(nodeName)}`,
         async () => {
           const result = await graph.invoke(firstInput, config);
           return result as AiApplyStateType;
@@ -249,6 +318,24 @@ const applyRun = inngest.createFunction(
       state = checkpointState(nodeResult, state);
       await recordCurrentStep();
 
+      // Guard: a human pause is only valid when the dialog can render at least
+      // one answerable field. If a pause was armed with nothing the user can
+      // answer, fail fast instead of parking on the wait step until the 24h
+      // timeout (a dangling `wait-for-missing-info-answer-*` step).
+      if (
+        state.pause_kind === "missing_info" &&
+        answerableMissingFields(state.missing_fields).length === 0
+      ) {
+        state = {
+          ...state,
+          pause_kind: "none",
+          status: "failed",
+          failure_reason: "field_not_found",
+          error_reason:
+            "Required field(s) cannot be supplied in-app: no answerable question found.",
+        };
+      }
+
       if (state.pause_kind === "missing_info") {
         await updateApplicationStatus({
           applicationId,
@@ -256,9 +343,13 @@ const applyRun = inngest.createFunction(
           statusMessage: "More information is needed to continue this application.",
         });
         await pauseRunForUser(state.run_id, state.missing_fields);
-        await releaseApplyBrowserSession(state.browserbase_session_id);
+        // Keep the Browserbase session RUNNING across the pause so the reviewer's
+        // Watch Live / DevTools view stays connected and the run can resume on the
+        // SAME page instead of provisioning a fresh session (which dropped the
+        // live view). keepAlive gives the session a 30-minute idle lifetime; if the
+        // answer never arrives the failure handler releases it.
         const resumed = await step.waitForEvent(
-          `wait-for-user-answer-${state.step_count}`,
+          `wait-for-missing-info-answer-${state.step_count}`,
           {
             event: "apply/user-answer",
             match: "data.applicationId",
@@ -267,35 +358,23 @@ const applyRun = inngest.createFunction(
         );
         if (!resumed || resumed.data.applicationId !== applicationId ||
             resumed.data.userId !== userId) {
+          await releaseApplyBrowserSession(state.browserbase_session_id);
           throw new Error("The application information wait ended without a valid answer.");
         }
-        state = {
-          ...state,
+        const resumePatch = {
           saved_answers: await loadSavedAnswers(userId),
-          pause_kind: "none",
-          status: "running",
-          current_step: "prepare",
-          browserbase_session_id: null,
-          replay_url: null,
+          pause_kind: "none" as const,
+          status: "running" as const,
+          current_step: "prepare" as const,
           page_class: null,
           active_page_url: null,
           scanned_fields: [],
           missing_fields: [],
         };
+        state = { ...state, ...resumePatch };
         await buildApplyGraph(checkpointer, {
           interruptAfter: ["open"],
-        }).updateState(config, {
-          saved_answers: state.saved_answers,
-          pause_kind: "none",
-          status: "running",
-          current_step: "prepare",
-          browserbase_session_id: null,
-          replay_url: null,
-          page_class: null,
-          active_page_url: null,
-          scanned_fields: [],
-          missing_fields: [],
-        });
+        }).updateState(config, resumePatch);
         await patchRun(state.run_id, {
           status: "running",
           current_step: "prepare",
@@ -320,7 +399,7 @@ const applyRun = inngest.createFunction(
           current_step: state.current_step,
         });
         const resumed = await step.waitForEvent(
-          `wait-for-human-done-${state.step_count}`,
+          `wait-for-captcha-or-login-resume-${state.step_count}`,
           {
             event: "apply/human-done",
             match: "data.applicationId",
@@ -402,7 +481,10 @@ const applyRun = inngest.createFunction(
             (state.status === "unconfirmed"
               ? "The employer site did not confirm the submission. Check the application portal before retrying."
               : "The AI application did not complete."),
-          stepKey: failedStep,
+          // Distinct from the bare node step keys (e.g. "open") so the failure
+          // row is never dropped by the dedupe index when the failing node has
+          // already written its own `apply.node.<node>` event.
+          stepKey: `apply-failure:${failedStep}`,
           metadata: { failure_reason: state.failure_reason },
         });
       }

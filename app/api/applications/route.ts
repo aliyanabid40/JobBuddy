@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { inngest } from "@/lib/inngest/client";
 import { resolveApplyUrl } from "@/lib/automation/resolveApplyUrl";
+import { isJobDead } from "@/lib/jobs/liveness";
 import type { Platform } from "@/lib/jobs/types";
 import {
   refundApplicationCredit,
@@ -238,6 +239,20 @@ export async function POST(request: Request) {
       jobUrl,
       sourceUrl: job.source_url,
     });
+
+    // Preflight liveness: catch a removed posting (404/410) here so we never
+    // reserve a credit or queue an Inngest run that is guaranteed to fail.
+    // Fails open on network errors so a live job is never blocked.
+    const liveness = await isJobDead([canonicalApplyUrl, jobUrl]);
+    if (liveness.dead) {
+      return applicationErrorResponse(
+        "JOB_NOT_FOUND",
+        "This job posting is no longer available. The employer appears to have removed it.",
+        410,
+        `preflight_http_${liveness.status ?? "unknown"}`,
+        { jobClosed: true }
+      );
+    }
 
     // Profile Completeness Gating: block AI apply if required fields are missing
     const completeness = await checkUserProfileCompleteness(user.id);

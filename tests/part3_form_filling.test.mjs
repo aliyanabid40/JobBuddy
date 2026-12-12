@@ -508,3 +508,285 @@ test("negative control: a naive value write is reverted by a controlled input", 
     globalThis.HTMLTextAreaElement = prevTextarea;
   }
 });
+
+/**
+ * A tel input that reformats on entry (like Workable's phone widget): the stored
+ * value keeps the digits, but the visible value inserts a space after the country
+ * code. Exact string compare then fails on a correctly-filled field.
+ */
+function makeReformattingTelPage() {
+  const node = {
+    id: "phone",
+    tagName: "INPUT",
+    type: "tel",
+    disabled: false,
+    __domValue: "",
+    getAttribute(k) {
+      if (k === "id") return "phone";
+      if (k === "name") return "phone";
+      if (k === "type") return "tel";
+      if (k === "aria-label") return "Phone";
+      return null;
+    },
+    hasAttribute() {
+      return false;
+    },
+    labels: [{ textContent: "Phone" }],
+    textContent: "Phone",
+    closest() {
+      return null;
+    },
+    scrollIntoView() {},
+    focus() {},
+    click() {},
+    getBoundingClientRect() {
+      return { width: 160, height: 32 };
+    },
+    dispatchEvent() {
+      return true;
+    },
+    get checked() {
+      return false;
+    },
+    get value() {
+      return this.__domValue.replace(/^(\+\d{2})(?!$)/, "$1 ");
+    },
+    set value(v) {
+      this.__domValue = String(v);
+    },
+  };
+
+  const page = {
+    async url() {
+      return "https://apply.example.test/j/1";
+    },
+    async evaluate(fn, arg) {
+      const prev = {
+        document: globalThis.document,
+        window: globalThis.window,
+        CSS: globalThis.CSS,
+        Event: globalThis.Event,
+      };
+      globalThis.CSS = { escape: (s) => s };
+      globalThis.Event = class MockEvent {
+        constructor(t) {
+          this.type = t;
+        }
+      };
+      globalThis.window = {
+        scrollY: 0,
+        pageYOffset: 0,
+        innerHeight: 900,
+        getComputedStyle() {
+          return { display: "block", visibility: "visible", opacity: "1" };
+        },
+      };
+      globalThis.document = {
+        title: "Apply Form",
+        body: { scrollHeight: 900 },
+        documentElement: { clientHeight: 900, scrollHeight: 900 },
+        querySelector(sel) {
+          return sel === "#phone" ? node : null;
+        },
+        querySelectorAll(sel) {
+          return sel === "#phone" ? [node] : [];
+        },
+      };
+      try {
+        return await fn(arg);
+      } finally {
+        globalThis.document = prev.document;
+        globalThis.window = prev.window;
+        globalThis.CSS = prev.CSS;
+        globalThis.Event = prev.Event;
+      }
+    },
+  };
+
+  return { node, page };
+}
+
+test("groundedType accepts a reformatted tel value by matching digits", async () => {
+  const { page } = makeReformattingTelPage();
+  const result = await groundedType(
+    page,
+    { selector: "#phone", label: "Phone", name: "phone" },
+    "+923488216717",
+    { matchDigits: true }
+  );
+  assert.equal(result.success, true);
+  assert.equal(result.readBackValue, "+92 3488216717");
+});
+
+test("negative control: exact compare rejects the same reformatted tel value", async () => {
+  const { page } = makeReformattingTelPage();
+  const result = await groundedType(
+    page,
+    { selector: "#phone", label: "Phone", name: "phone" },
+    "+923488216717"
+  );
+  assert.equal(result.success, false);
+});
+
+/**
+ * An intl-tel-input phone widget (Workable's phone field): it starts on a
+ * default country (US +1), reformats synthetic writes, and only accepts REAL
+ * key events. The fixed `groundedType` must switch it to the value's country,
+ * type the national number, and verify the reconstructed E.164 digits.
+ */
+function makeIntlTelWidgetPage() {
+  const state = { selectedDial: "1", telValue: "" };
+  const telEl = {
+    get value() {
+      return state.telValue;
+    },
+    set value(v) {
+      state.telValue = String(v);
+    },
+  };
+  const countryButton = { click() {} };
+  const dialEl = {
+    get textContent() {
+      return state.selectedDial ? `+${state.selectedDial}` : "";
+    },
+  };
+  const makeItem = (iso2, dial) => ({
+    getAttribute: (a) =>
+      a === "data-iso2" ? iso2 : a === "data-dial-code" ? dial : null,
+    click() {
+      state.selectedDial = dial;
+    },
+  });
+  const items = [makeItem("us", "1"), makeItem("pk", "92")];
+  const wrapper = {
+    querySelector(sel) {
+      if (sel === ".iti__tel-input") return telEl;
+      if (sel === "button.iti__selected-country") return countryButton;
+      if (sel === ".iti__selected-dial-code") return dialEl;
+      const m = /data-iso2="([^"]+)"/.exec(sel);
+      if (m) return items.find((li) => li.getAttribute("data-iso2") === m[1]) ?? null;
+      return null;
+    },
+    querySelectorAll(sel) {
+      return sel === "li.iti__country" ? items : [];
+    },
+  };
+  const node = {
+    id: "phone",
+    tagName: "INPUT",
+    type: "tel",
+    disabled: false,
+    getAttribute(k) {
+      if (k === "id") return "phone";
+      if (k === "name") return "phone";
+      if (k === "type") return "tel";
+      if (k === "aria-label") return "Phone";
+      return null;
+    },
+    hasAttribute() {
+      return false;
+    },
+    labels: [{ textContent: "Phone" }],
+    textContent: "Phone",
+    closest(sel) {
+      return sel === ".iti" ? wrapper : null;
+    },
+    scrollIntoView() {},
+    focus() {},
+    click() {},
+    getBoundingClientRect() {
+      return { width: 160, height: 32 };
+    },
+    dispatchEvent() {
+      return true;
+    },
+    get checked() {
+      return false;
+    },
+    get value() {
+      return state.telValue;
+    },
+    set value(v) {
+      state.telValue = String(v);
+    },
+  };
+
+  const page = {
+    state,
+    async url() {
+      return "https://apply.workable.com/devsinc-17/j/FB6819D66A/apply/";
+    },
+    locator(sel) {
+      return {
+        async click() {},
+        async fill(v) {
+          if (sel === "#phone") state.telValue = String(v);
+        },
+        async type(text) {
+          // National mode formats "3488216717" as "348 8216717".
+          if (sel === "#phone") {
+            state.telValue = String(text).replace(/^(\d{3})(\d+)$/, "$1 $2");
+          }
+        },
+      };
+    },
+    async evaluate(fn, arg) {
+      const prev = {
+        document: globalThis.document,
+        window: globalThis.window,
+        CSS: globalThis.CSS,
+        Event: globalThis.Event,
+      };
+      globalThis.CSS = { escape: (s) => s };
+      globalThis.Event = class MockEvent {
+        constructor(t) {
+          this.type = t;
+        }
+      };
+      globalThis.window = {
+        scrollY: 0,
+        pageYOffset: 0,
+        innerHeight: 900,
+        getComputedStyle() {
+          return { display: "block", visibility: "visible", opacity: "1" };
+        },
+      };
+      globalThis.document = {
+        title: "Apply Form",
+        body: { scrollHeight: 900 },
+        documentElement: { clientHeight: 900, scrollHeight: 900 },
+        querySelector(sel) {
+          return sel === "#phone" ? node : null;
+        },
+        querySelectorAll(sel) {
+          return sel === "#phone" ? [node] : [];
+        },
+      };
+      try {
+        return await fn(arg);
+      } finally {
+        globalThis.document = prev.document;
+        globalThis.window = prev.window;
+        globalThis.CSS = prev.CSS;
+        globalThis.Event = prev.Event;
+      }
+    },
+  };
+
+  return { node, page };
+}
+
+test("groundedType drives an intl-tel-input widget: selects the country, types the national number, verifies E.164 digits", async () => {
+  const { page } = makeIntlTelWidgetPage();
+  const result = await groundedType(
+    page,
+    { selector: "#phone", label: "Phone", name: "phone" },
+    "+923488216717",
+    { matchDigits: true }
+  );
+  assert.equal(result.success, true);
+  assert.equal(result.strategy, "intl_tel_widget");
+  assert.equal(result.readBackValue, "348 8216717");
+  // The widget was switched off its US default onto the value's country.
+  assert.equal(page.state.selectedDial, "92");
+});
