@@ -8,6 +8,8 @@ import {
   fillFormFromResume,
   type ResumeFilePayload,
 } from "../../automation/formFillerEngine.ts";
+import { loadLearnedRecipes, recordRecipeOutcome } from "../../automation/lessonsStore.ts";
+import type { LearnedRecipe } from "../../automation/lessons.ts";
 import { createAdminClient } from "../../supabase/admin.ts";
 import type { FieldMapping } from "../../automation-types.ts";
 import { withApplyBrowserSession } from "../browser/session.ts";
@@ -57,6 +59,17 @@ export async function fillNode(state: AiApplyStateType): Promise<Partial<AiApply
     };
   }
 
+  // Layer 2: load recipes learned on earlier runs of this platform so a known
+  // fix is tried first. Best-effort: an unavailable store must not block filling.
+  let learnedRecipes: Map<string, LearnedRecipe> | undefined;
+  if (state.platform) {
+    try {
+      learnedRecipes = await loadLearnedRecipes(state.platform);
+    } catch {
+      learnedRecipes = undefined;
+    }
+  }
+
   const { result } = await withApplyBrowserSession(state, ({ page }) =>
     fillFormFromResume({
       page,
@@ -64,8 +77,31 @@ export async function fillNode(state: AiApplyStateType): Promise<Partial<AiApply
       profile: state.resume_json!,
       savedAnswers: state.saved_answers,
       resumeFile,
+      platform: state.platform,
+      learnedRecipes,
     })
   );
+
+  // Layer 2: record whether each recovery recipe verified, so the agent learns.
+  const recoveries = result.recoveries ?? [];
+  const recoveredFields = recoveries.filter((outcome) => outcome.success);
+  if (recoveries.length > 0 && state.platform) {
+    for (const outcome of recoveries) {
+      try {
+        await recordRecipeOutcome({
+          signature: outcome.signature,
+          platform: state.platform,
+          fieldType: outcome.fieldType,
+          category: outcome.category,
+          errorKind: outcome.errorKind,
+          recipe: outcome.recipe,
+          success: outcome.success,
+        });
+      } catch {
+        // Learning is best-effort; never fail a run because the store is down.
+      }
+    }
+  }
   const requiredFillFailures = result.records
     .filter(
       (record) =>
@@ -126,9 +162,14 @@ export async function fillNode(state: AiApplyStateType): Promise<Partial<AiApply
       : phoneCountryNeeded
         ? " Phone country could not be resolved from the profile; the user must supply it."
         : "";
+  const recoverySummary =
+    recoveries.length > 0
+      ? ` Recovered ${recoveredFields.length}/${recoveries.length} rejected field(s) by re-formatting the value.`
+      : "";
   const summary =
     `Verified ${result.records.filter((record) => record.success).length}/${result.records.length} mapped field(s); ${unresolvedRequired} required field(s) unresolved.` +
     validationSummary +
+    recoverySummary +
     (decisionLine ? ` | ${decisionLine}` : "");
 
   return {

@@ -23,6 +23,13 @@ import {
 } from "./browserLayer.ts";
 import { readFieldValidationErrors, type FieldValidationError } from "./fieldValidation.ts";
 import { normalizePhone } from "./phone.ts";
+import { recoverField } from "./fieldRecovery.ts";
+import {
+  computeErrorSignature,
+  recipeKey,
+  type LearnedRecipe,
+  type RecoveryRecipe,
+} from "./lessons.ts";
 import type {
   ApplyProfileSnapshot,
   DetectedField,
@@ -41,6 +48,17 @@ export interface FillFieldRecord {
   error?: string;
 }
 
+/** Layer 2: the outcome of re-formatting a rejected field with a recipe. */
+export interface RecoveryOutcome {
+  signature: string;
+  fieldKey: string;
+  fieldType: string;
+  category: string | null;
+  errorKind: string;
+  recipe: RecoveryRecipe;
+  success: boolean;
+}
+
 export interface FormFillingEngineResult {
   mappings: FieldMapping[];
   filledFields: Record<string, unknown>;
@@ -52,6 +70,8 @@ export interface FormFillingEngineResult {
   validationErrors?: FieldValidationError[];
   /** True when a phone field could not be resolved to a country (ask the user). */
   phoneCountryNeeded?: boolean;
+  /** Layer 2: recovery recipes attempted on rejected fields, with their result. */
+  recoveries?: RecoveryOutcome[];
 }
 
 export interface ResumeFilePayload {
@@ -326,6 +346,10 @@ export async function fillFormFromResume(input: {
   savedAnswers?: SavedAnswer[];
   resumeFile?: ResumeFilePayload | null;
   resolveNonSensitiveWithLLM?: (field: DetectedField) => Promise<string | null>;
+  /** ATS platform, part of the error signature used to look up learned recipes. */
+  platform?: string | null;
+  /** Layer 2: recipes learned on previous runs, keyed by error signature. */
+  learnedRecipes?: Map<string, LearnedRecipe>;
 }): Promise<FormFillingEngineResult> {
   const mapped = mapProfileToFields(
     input.fields,
@@ -363,6 +387,8 @@ export async function fillFormFromResume(input: {
   const missingFields: FieldMapping[] = [];
   const records: FillFieldRecord[] = [];
   const observations: PageObservation[] = [];
+  /** Latest value typed per field key, so a recovery can re-format it. */
+  const typedValues = new Map<string, string>();
   let phoneCountryNeeded = false;
 
   for (const mapping of resolvedMappings) {
@@ -455,6 +481,7 @@ export async function fillFormFromResume(input: {
       };
     } else {
       const normalizedValue = field.type === "date" ? normalizeDateString(value) : value;
+      typedValues.set(field.key, normalizedValue);
       const res = await groundedType(
         input.page,
         { selector: field.selector, label: field.label, name: field.key },
@@ -491,6 +518,72 @@ export async function fillFormFromResume(input: {
     input.fields.map((f) => ({ key: f.key, selector: f.selector }))
   );
 
+  // Layer 2: for every inline error on a text-like field, try the recovery plan
+  // (a learned recipe first, then the built-in ladder) and re-type the value.
+  const recoveries: RecoveryOutcome[] = [];
+  const recoveredKeys = new Set<string>();
+  for (const error of validationErrors) {
+    if (!error.fieldKey) continue;
+    const field = input.fields.find((f) => f.key === error.fieldKey);
+    if (!field) continue;
+    // Value-transform recipes only apply to typed inputs, not pickers/uploads.
+    if (
+      field.type === "select" ||
+      field.type === "radio" ||
+      field.type === "checkbox" ||
+      field.type === "file"
+    ) {
+      continue;
+    }
+    const typed = typedValues.get(field.key);
+    if (typed === undefined) continue;
+
+    const signature = computeErrorSignature({
+      platform: input.platform,
+      fieldType: field.type,
+      category: field.category,
+      errorKind: error.kind,
+    });
+    const learnedRecipe = input.learnedRecipes?.get(signature)?.recipe ?? null;
+    const recovery = await recoverField({
+      page: input.page,
+      field,
+      value: typed,
+      errorKind: error.kind,
+      message: error.message,
+      platform: input.platform,
+      location: input.profile.location,
+      learnedRecipe,
+    });
+    const recipe = recovery.recipe ?? learnedRecipe;
+    if (!recipe) continue;
+
+    recoveries.push({
+      signature,
+      fieldKey: field.key,
+      fieldType: field.type,
+      category: field.category ?? null,
+      errorKind: error.kind,
+      recipe,
+      success: recovery.success,
+    });
+    if (!recovery.success) continue;
+
+    recoveredKeys.add(field.key);
+    filledFields[field.key] =
+      recovery.readBackValue ?? recovery.newValue ?? filledFields[field.key];
+    const record = records.find((r) => r.fieldKey === field.key);
+    if (record) {
+      record.success = true;
+      record.strategy = `recovery:${recipeKey(recipe)}`;
+      record.verifiedValue = recovery.readBackValue ?? record.verifiedValue;
+      delete record.error;
+    }
+  }
+  const remainingValidationErrors = validationErrors.filter(
+    (error) => !error.fieldKey || !recoveredKeys.has(error.fieldKey)
+  );
+
   return {
     mappings: resolvedMappings,
     filledFields,
@@ -500,9 +593,10 @@ export async function fillFormFromResume(input: {
     allMappedFilled:
       records.every((r) => r.success) &&
       missingFields.length === 0 &&
-      validationErrors.length === 0,
-    validationErrors,
+      remainingValidationErrors.length === 0,
+    validationErrors: remainingValidationErrors,
     phoneCountryNeeded,
+    recoveries,
   };
 }
 
