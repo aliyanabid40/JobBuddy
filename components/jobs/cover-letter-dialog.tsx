@@ -305,7 +305,7 @@ export function CoverLetterDialog({
               onClick={handleCopy}
               className="rounded-xl text-xs font-semibold flex items-center gap-1.5"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? "Copied" : "Copy"}</span>
             </Button>
 
@@ -343,7 +343,7 @@ export function CoverLetterDialog({
                   className="rounded-xl text-xs font-semibold flex items-center gap-1.5"
                 >
                   {savedFlag ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    <Check className="w-3.5 h-3.5 text-success" />
                   ) : (
                     <Save className="w-3.5 h-3.5" />
                   )}

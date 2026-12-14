@@ -1,13 +1,21 @@
 import { z } from "zod";
 
-/** Coerces null/undefined → "" so Gemini nulls don't break Zod */
-const safeStr = z.union([z.string(), z.null(), z.undefined()]).transform((v) => v ?? "");
-/** Coerces null/undefined → false */
-const safeBool = z.union([z.boolean(), z.null(), z.undefined()]).transform((v) => v ?? false);
-/** Coerces null/undefined → [] */
+/**
+ * Coerces null/undefined → "" so Gemini nulls don't break Zod.
+ *
+ * `.nullish()` (NOT a `z.union([..., z.undefined()])`) is required: a union that
+ * merely *accepts* undefined still marks the object key as required in Zod v4,
+ * so `safeParse` fails when the key is absent (e.g. `github_url` omitted). Using
+ * `.nullish()` keeps the key optional while still normalising nullish → "".
+ */
+const safeStr = z.string().nullish().transform((v) => v ?? "");
+/** Coerces null/undefined → false (key stays optional) */
+const safeBool = z.boolean().nullish().transform((v) => v ?? false);
+/** Coerces null/undefined → [] (key stays optional) */
 const safeStrArray = z
-  .union([z.array(z.union([z.string(), z.null()])), z.null(), z.undefined()])
-  .transform((v) => (v ?? []).map((s) => (s == null ? "" : s)).filter((s) => s.trim().length > 0));
+  .array(z.string().nullish())
+  .nullish()
+  .transform((v) => (v ?? []).map((s) => s ?? "").filter((s) => s.trim().length > 0));
 
 export const ProfileInfoSchema = z.object({
   full_name: safeStr,

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSidebar } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { SparklesIcon, Coins01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { Coins01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 
 interface CreditsWidgetProps {
   used?: number;
@@ -108,13 +108,12 @@ export function CreditsWidget({
   }
 
   return (
-    <div className="rounded-xl border border-accent-border bg-accent-soft p-4 transition-all hover:border-accent-border">
+    <div className="rounded-xl border border-accent-border bg-accent-soft p-4 transition-all hover:border-accent-border animate-rise hover-card">
       <div className="mb-2.5 flex items-center justify-between">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <HugeiconsIcon icon={SparklesIcon} className="size-4 text-accent-text" strokeWidth={2} />
           <span>Credits</span>
         </div>
-        <span className="rounded-full border border-accent-border bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent-text">
+        <span className="rounded-full border border-accent-border bg-accent-soft px-2 py-0.5 text-[10px] font-bold text-accent-text font-mono uppercase tracking-[0.14em]">
           {credits.planName}
         </span>
       </div>

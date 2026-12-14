@@ -159,6 +159,7 @@ export function SavedJobsClient({ initialJobs }: SavedJobsClientProps) {
               job={job}
               application={getApplication(job)}
               onSaveToggled={handleSaveToggled}
+              showDelete
             />
           ))}
         </div>

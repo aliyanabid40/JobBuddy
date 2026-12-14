@@ -65,7 +65,7 @@ export default function ResetPasswordPage() {
   return (
     <div className="w-full space-y-8">
       <div className="space-y-2">
-        <h1 className="text-3xl font-bold text-foreground leading-tight">Reset password</h1>
+        <h1 className="text-balance font-display text-3xl font-semibold text-foreground tracking-tight leading-tight">Reset password</h1>
         <p className="text-muted-foreground font-medium leading-relaxed">
           Choose a strong password to keep your account secure.
         </p>

@@ -37,12 +37,14 @@ export default async function DashboardPage() {
       .select("last_fetched_at, job_count")
       .eq("user_id", user.id)
       .maybeSingle(),
-    // Count saved jobs from jobs_cache
+    // Count saved jobs from the durable saved_jobs table (same source as the
+    // Saved Jobs page). jobs_cache is disposable — replaceJobsInDB() deletes
+    // and rebuilds it every refresh, wiping its saved_status flag, which made
+    // the dashboard show 0 while real saved jobs still existed.
     supabase
-      .from("jobs_cache")
+      .from("saved_jobs")
       .select("id", { count: "exact", head: true })
-      .eq("user_id", user.id)
-      .eq("saved_status", true),
+      .eq("user_id", user.id),
     // Count applied jobs from job_applications (Phase 6 sync)
     supabase
       .from("job_applications")

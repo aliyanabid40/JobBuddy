@@ -96,7 +96,7 @@ export function GoogleButton({
       onClick={handleClick}
       disabled={isLoading}
       aria-busy={isLoading}
-      className="w-full flex items-center justify-center gap-3 h-[52px] px-6 bg-card border border-border rounded-[12px] text-foreground font-medium hover:bg-muted transition-all disabled:opacity-70 disabled:cursor-not-allowed"
+      className="w-full flex items-center justify-center gap-3 h-[52px] px-6 bg-card border border-border rounded-[12px] text-foreground font-medium btn-secondary press disabled:opacity-70 disabled:cursor-not-allowed"
     >
       {isLoading ? (
         <Loader2 className="w-[18px] h-[18px] shrink-0 animate-spin text-muted-foreground" />

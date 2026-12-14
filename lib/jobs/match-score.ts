@@ -36,11 +36,14 @@ export function calculateMatchScore(
     if (matchesTitle(job.title, userRole) || jobText.includes(userRole)) {
       score += SCORE_WEIGHTS.TITLE;
     } else {
-      // Partial: match individual words from title (min 4 chars)
+      // Partial: match individual words from the job TITLE only (min 4 chars).
+      // Matching loose words against the long description inflates scores for
+      // unrelated roles that merely mention a generic term like "engineer".
       const titleWords = userRole
         .split(/\s+/)
         .filter((w) => w.length >= 4);
-      const matchedWords = titleWords.filter((w) => jobText.includes(w));
+      const jobTitleLower = (job.title || "").toLowerCase();
+      const matchedWords = titleWords.filter((w) => jobTitleLower.includes(w));
       if (matchedWords.length > 0) {
         score += Math.floor(
           (matchedWords.length / Math.max(titleWords.length, 1)) *

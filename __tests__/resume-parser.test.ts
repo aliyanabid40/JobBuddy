@@ -13,6 +13,7 @@ import { ParsedResumeSchema } from "@/features/resume/schema";
 
 jest.mock("unpdf", () => ({
   extractText: jest.fn(),
+  extractLinks: jest.fn(),
 }));
 
 jest.mock("mammoth", () => ({
@@ -34,12 +35,19 @@ jest.mock("@/lib/ai/gemini", () => ({
 
 // ─── Import after mocks ──────────────────────────────────────────────────────
 
-import { extractResumeText, parseResumeWithGemini } from "@/lib/ai/resume-parser";
-import { extractText } from "unpdf";
+import {
+  extractResumeText,
+  extractResumeContent,
+  extractUrlsFromText,
+  normaliseUrl,
+  parseResumeWithGemini,
+} from "@/lib/ai/resume-parser";
+import { extractText, extractLinks } from "unpdf";
 import mammoth from "mammoth";
 import { createGeminiClient } from "@/lib/ai/gemini";
 
 const mockExtractText = extractText as jest.Mock;
+const mockExtractLinks = extractLinks as jest.Mock;
 const mockMammothExtract = mammoth.extractRawText as jest.Mock;
 const mockCreateGeminiClient = createGeminiClient as jest.Mock;
 
@@ -174,6 +182,91 @@ describe("extractResumeText", () => {
     const buffer = Buffer.from("content");
     // @ts-expect-error intentional bad type for test
     await expect(extractResumeText(buffer, "txt")).rejects.toThrow(/unsupported file type/i);
+  });
+});
+
+// ─── Link extraction + URL normalisation Tests ──────────────────────────────
+
+describe("extractResumeContent", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("captures clickable PDF link annotations alongside the text", async () => {
+    mockExtractText.mockResolvedValueOnce({ text: SAMPLE_RESUME_TEXT });
+    mockExtractLinks.mockResolvedValueOnce({
+      links: [
+        "https://github.com/johndoe/awesome-project",
+        "https://coursera.org/verify/ABC123",
+      ],
+    });
+    const { text, links } = await extractResumeContent(Buffer.from("pdf"), "pdf");
+    expect(text).toContain("John Doe");
+    expect(links).toContain("https://github.com/johndoe/awesome-project");
+    expect(links).toContain("https://coursera.org/verify/ABC123");
+  });
+
+  it("merges and de-duplicates annotation links with inline text URLs", async () => {
+    mockExtractText.mockResolvedValueOnce({
+      text: "Portfolio: https://johndoe.dev  GitHub: https://github.com/johndoe",
+    });
+    mockExtractLinks.mockResolvedValueOnce({
+      links: ["https://github.com/johndoe", "https://johndoe.dev"],
+    });
+    const { links } = await extractResumeContent(Buffer.from("pdf"), "pdf");
+    expect(links).toEqual(["https://github.com/johndoe", "https://johndoe.dev"]);
+  });
+
+  it("does not fail when the PDF exposes no link annotations", async () => {
+    mockExtractText.mockResolvedValueOnce({ text: SAMPLE_RESUME_TEXT });
+    mockExtractLinks.mockRejectedValueOnce(new Error("no annotations"));
+    const { links } = await extractResumeContent(Buffer.from("pdf"), "pdf");
+    expect(Array.isArray(links)).toBe(true);
+  });
+
+  it("extracts inline URLs from DOCX text", async () => {
+    mockMammothExtract.mockResolvedValueOnce({
+      value: "See https://github.com/johndoe/repo for details.",
+    });
+    const { links } = await extractResumeContent(Buffer.from("docx"), "docx");
+    expect(links).toContain("https://github.com/johndoe/repo");
+  });
+});
+
+describe("normaliseUrl", () => {
+  it("prepends https:// to bare domains", () => {
+    expect(normaliseUrl("github.com/johndoe")).toBe("https://github.com/johndoe");
+    expect(normaliseUrl("www.johndoe.dev")).toBe("https://www.johndoe.dev");
+  });
+
+  it("keeps valid absolute URLs unchanged", () => {
+    expect(normaliseUrl("https://linkedin.com/in/johndoe")).toBe(
+      "https://linkedin.com/in/johndoe"
+    );
+  });
+
+  it("drops truncated or non-URL junk to an empty string", () => {
+    expect(normaliseUrl("clokdata-yb")).toBe("");
+    expect(normaliseUrl("ftp://files.example.com")).toBe("");
+    expect(normaliseUrl("")).toBe("");
+    expect(normaliseUrl(null)).toBe("");
+  });
+
+  it("strips trailing punctuation", () => {
+    expect(normaliseUrl("https://example.com/path.")).toBe("https://example.com/path");
+  });
+});
+
+describe("extractUrlsFromText", () => {
+  it("finds http, www and bare-domain URLs", () => {
+    const found = extractUrlsFromText("A https://a.com/x B www.b.io C c.dev/y");
+    expect(found).toContain("https://a.com/x");
+    expect(found).toContain("www.b.io");
+    expect(found).toContain("c.dev/y");
+  });
+
+  it("returns an empty array when no URL is present", () => {
+    expect(extractUrlsFromText("just some plain resume text")).toEqual([]);
   });
 });
 

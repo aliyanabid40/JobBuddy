@@ -15,6 +15,7 @@ import { ApplyDialog } from "./apply-dialog";
 import { MissingInfoDialog } from "@/components/applications/missing-info-dialog";
 import { ApplicationDetailsDrawer } from "@/components/applications/application-details-drawer";
 import { MatchDetailsSheet } from "./match-details-sheet";
+import { JobLocationMap } from "./job-location-map";
 import { LowMatchConfirmDialog } from "./low-match-confirm-dialog";
 import { CoverLetterDialog } from "./cover-letter-dialog";
 import { getMatchBadgeColor, MATCH_THRESHOLD } from "@/config/match";
@@ -44,6 +45,7 @@ import {
   RotateCcw,
   Sparkles,
   FileText,
+  Trash2,
 } from "lucide-react";
 import type { FieldMapping } from "@/lib/automation-types";
 import { SmartText } from "@/components/ui/smart-text";
@@ -89,6 +91,8 @@ interface JobRowProps {
   onApplicationUpdated?: () => void;
   isScoring?: boolean;
   aiMatchScore?: JobMatchScoreRecord | null;
+  /** Saved Jobs page: show a destructive Delete button instead of the Save toggle. */
+  showDelete?: boolean;
 }
 
 function formatRelativeTime(isoString: string): string {
@@ -109,6 +113,7 @@ export function JobRow({
   onApplicationUpdated,
   isScoring = false,
   aiMatchScore = null,
+  showDelete = false,
 }: JobRowProps) {
   const [isSaved, setIsSaved] = useState(
     Boolean(job.saved_status ?? job.is_saved)
@@ -120,6 +125,7 @@ export function JobRow({
   const [showLowMatchConfirm, setShowLowMatchConfirm] = useState(false);
   const [openApplyDialog, setOpenApplyDialog] = useState(false);
   const [showCoverLetter, setShowCoverLetter] = useState(false);
+  const [showLocation, setShowLocation] = useState(false);
 
   const platformInfo = PLATFORM_META[job.platform] ?? {
     label: job.platform,
@@ -327,6 +333,17 @@ export function JobRow({
                 </div>
               )}
 
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setShowLocation(true)}
+                className="h-6 shrink-0 gap-1 rounded-md px-2 text-[11px] font-medium"
+              >
+                <MapPin className="size-3" />
+                View Location
+              </Button>
+
               {salaryText && (
                 <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted border border-border text-foreground font-medium text-[11px] flex-shrink-0">
                   <DollarSign className="w-3 h-3 text-muted-foreground" />
@@ -392,7 +409,7 @@ export function JobRow({
                     {badgeStyle.label}
                   </span>
                   {aiMatchScore?.jd_quality === "estimated" && (
-                    <span className="text-[10px] text-amber-500 font-medium">
+                    <span className="text-[10px] text-warning font-medium">
                       Estimated
                     </span>
                   )}
@@ -495,23 +512,41 @@ export function JobRow({
               </>
             )}
 
-            {/* Save button */}
-            <button
-              type="button"
-              id={`save-job-btn-${job.id}`}
-              onClick={handleSaveToggle}
-              disabled={isPending}
-              className={`flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 ${isSaved
-                ? "bg-accent-soft border border-accent-border text-accent-text"
-                : "bg-card border border-border text-foreground hover:bg-muted"
-                }`}
-            >
-              <Bookmark
-                className={`w-3.5 h-3.5 ${isSaved ? "fill-accent-text text-accent-text" : "text-muted-foreground"
+            {/* Save toggle (Jobs page) or Delete button (Saved Jobs page) */}
+            {showDelete ? (
+              <button
+                type="button"
+                id={`delete-job-btn-${job.id}`}
+                onClick={handleSaveToggle}
+                disabled={isPending}
+                aria-label="Delete saved job"
+                className="flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 bg-card border border-destructive/40 text-destructive hover:bg-destructive/10 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {isPending ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isPending ? "Deleting..." : "Delete"}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                id={`save-job-btn-${job.id}`}
+                onClick={handleSaveToggle}
+                disabled={isPending}
+                className={`flex-1 sm:flex-none w-full h-9 sm:h-10 px-3.5 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 ${isSaved
+                  ? "bg-accent-soft border border-accent-border text-accent-text"
+                  : "bg-card border border-border text-foreground hover:bg-muted"
                   }`}
-              />
-              <span>{isSaved ? "Saved" : "Save"}</span>
-            </button>
+              >
+                <Bookmark
+                  className={`w-3.5 h-3.5 ${isSaved ? "fill-accent-text text-accent-text" : "text-muted-foreground"
+                    }`}
+                />
+                <span>{isSaved ? "Saved" : "Save"}</span>
+              </button>
+            )}
 
             {/* Cover Letter button */}
             <button
@@ -592,6 +627,15 @@ export function JobRow({
         jobTitle={titleText}
         company={job.company}
       />
+
+      {/* Job Location Map Dialog */}
+      {showLocation && (
+        <JobLocationMap
+          job={job}
+          matchScore={matchPercent}
+          onClose={() => setShowLocation(false)}
+        />
+      )}
     </article>
   );
 }

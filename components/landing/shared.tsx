@@ -73,11 +73,12 @@ export function SectionHeading({
       )}
     >
       {eyebrow ? (
-        <span className="inline-flex items-center gap-2 rounded-full border border-accent-border bg-accent-soft px-3 py-1 text-xs font-semibold uppercase tracking-wider text-accent-text">
+        <span className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accent-text">
+          <span aria-hidden="true" className="h-px w-6 bg-accent" />
           {eyebrow}
         </span>
       ) : null}
-      <h2 className="text-balance text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+      <h2 className="text-balance font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
         {title}
       </h2>
       {description ? (

@@ -15,8 +15,18 @@ export const metadata = {
 
 export const instant = false;
 
-export default async function JobsPage() {
+interface JobsPageProps {
+  searchParams: Promise<{ resumeId?: string }>;
+}
+
+export default async function JobsPage({ searchParams }: JobsPageProps) {
   await connection();
+  const params = await searchParams;
+  const resumeId =
+    typeof params?.resumeId === "string" && params.resumeId.trim()
+      ? params.resumeId.trim()
+      : null;
+
   const supabase = await createClient();
 
   const {
@@ -52,19 +62,19 @@ export default async function JobsPage() {
     redirect("/dashboard/profile");
   }
 
-  const completenessScore = completeness.overall;
-
   const userName =
     profileRes.data?.full_name ||
     user.user_metadata?.full_name ||
     user.email?.split("@")[0] ||
     "Candidate";
 
-  // Fetch jobs (respects 6-hour cache)
-  const jobsResult = await fetchJobsForUser();
+  // Fetch jobs (respects 6-hour cache; resume-driven search bypasses cache)
+  const jobsResult = await fetchJobsForUser(undefined, { resumeId });
   const initialJobs = jobsResult.ok ? jobsResult.jobs : [];
   const initialLastFetchedAt = jobsResult.ok ? jobsResult.lastFetched : null;
   const initialFromCache = jobsResult.ok ? jobsResult.fromCache : false;
+  const matchRole = jobsResult.ok ? jobsResult.matchRole ?? null : null;
+  const matchSkills = jobsResult.ok ? jobsResult.matchSkills ?? [] : [];
 
   return (
     <Suspense fallback={<JobsLoadingSkeleton />}>
@@ -73,7 +83,9 @@ export default async function JobsPage() {
         initialLastFetchedAt={initialLastFetchedAt}
         initialFromCache={initialFromCache}
         userName={userName}
-        completenessScore={completenessScore}
+        completeness={completeness}
+        matchRole={matchRole}
+        matchSkills={matchSkills}
       />
     </Suspense>
   );

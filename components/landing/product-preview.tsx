@@ -51,13 +51,7 @@ function initials(name: string) {
 export function ProductPreview() {
   return (
     <figure className="relative">
-      {/* Lime glow behind the mock */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -inset-6 -z-10 rounded-[2.5rem] bg-[radial-gradient(closest-side,rgba(168,245,16,0.22),transparent)] blur-2xl"
-      />
-
-      <div className="@container overflow-hidden rounded-3xl border border-white/10 bg-card/95 shadow-2xl ring-1 ring-black/5 backdrop-blur">
+      <div className="@container overflow-hidden rounded-3xl border border-border bg-card shadow-xl">
         {/* Window chrome */}
         <div className="flex items-center gap-2 border-b border-border bg-card px-4 py-3">
           <span className="flex gap-1.5" aria-hidden="true">
@@ -144,7 +138,7 @@ export function ProductPreview() {
         </div>
       </div>
 
-      <figcaption className="mt-3 text-center text-[11px] text-neutral-400">
+      <figcaption className="mt-3 text-center text-[11px] text-muted-foreground">
         Illustration — sample data, not real users or applications.
       </figcaption>
     </figure>

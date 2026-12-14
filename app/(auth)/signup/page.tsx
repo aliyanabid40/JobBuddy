@@ -78,7 +78,7 @@ export default function SignUpPage() {
   return (
     <div className="w-full space-y-8">
       <div className="text-center lg:text-left space-y-2">
-        <h1 className="text-[32px] font-semibold text-foreground tracking-tight leading-tight">
+        <h1 className="text-balance font-display text-[32px] font-semibold text-foreground tracking-tight leading-tight">
           Create your account
         </h1>
         <p className="text-muted-foreground text-[15px] font-medium opacity-80">

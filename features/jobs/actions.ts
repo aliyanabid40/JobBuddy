@@ -24,6 +24,7 @@ import { searchTavilyMultiplePlatforms } from "@/lib/jobs/tavily";
 import { normalizeSearchResults } from "@/lib/jobs/normalizer";
 import { calculateMatchScore } from "@/lib/jobs/match-score";
 import { parseJobQuery, filterJobsWithFallback } from "@/lib/jobs/query-parser";
+import { getResumeInsights } from "@/lib/ai/ats-scorer";
 import type {
   Job,
   JobFilters,
@@ -122,7 +123,8 @@ export async function loadUserProfileForJobs(userId: string): Promise<UserProfil
  *   scores, and caches them in Supabase before returning.
  */
 export async function fetchJobsForUser(
-  filters?: JobFilters
+  filters?: JobFilters,
+  opts?: { resumeId?: string | null }
 ): Promise<JobsResult> {
   try {
     const supabase = await createClient();
@@ -138,9 +140,12 @@ export async function fetchJobsForUser(
     const userId = user.id;
     const stale = await isCacheStale(userId);
     const hasSearchFilter = Boolean(filters?.search?.trim());
+    // A resume-driven search must bypass the 6-hour cache so results reflect
+    // this resume's detected role rather than a stale query.
+    const hasResumeOverride = Boolean(opts?.resumeId);
 
     // ── 1. Serve from 6-hour cache (only if cache actually has jobs and not searching a new role) ──
-    if (!stale && !hasSearchFilter) {
+    if (!stale && !hasSearchFilter && !hasResumeOverride) {
       const jobs = await getJobsFromDB(userId, filters);
       if (jobs.length > 0) {
         const lastFetched = await getLastFetchedAt(userId);
@@ -157,6 +162,27 @@ export async function fetchJobsForUser(
 
     // ── 2. Cache stale, empty, or custom search query: Fetch from Tavily API ───────────
     const userProfile = await loadUserProfileForJobs(userId);
+
+    // Resume-aware override: use the selected resume's detected role + skills
+    // so results are genuinely tied to the candidate's resume (country-agnostic).
+    let matchRole: string | undefined;
+    let matchSkills: string[] | undefined;
+
+    if (opts?.resumeId) {
+      const insights = await getResumeInsights(opts.resumeId, userId);
+      if (insights && insights.primaryRole) {
+        matchRole = insights.primaryRole;
+        matchSkills = insights.topSkills;
+        userProfile.role = insights.primaryRole;
+        userProfile.title = insights.primaryRole;
+        if (insights.topSkills.length > 0) {
+          userProfile.skills = insights.topSkills;
+          userProfile.tech_stack = Array.from(
+            new Set([...insights.topSkills, ...(userProfile.tech_stack ?? [])])
+          );
+        }
+      }
+    }
     let jobTitle = userProfile.role || "Machine Learning Engineer";
     let location = userProfile.preferred_location || "";
 
@@ -205,6 +231,8 @@ export async function fetchJobsForUser(
           fromCache: true,
           lastFetched: await getLastFetchedAt(userId),
           jobCount: cachedJobs.length,
+          matchRole,
+          matchSkills,
         };
       }
       throw err;
@@ -262,6 +290,8 @@ export async function fetchJobsForUser(
       lastFetched,
       jobCount: jobs.length,
       fallbackMessage,
+      matchRole,
+      matchSkills,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";

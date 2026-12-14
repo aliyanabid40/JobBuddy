@@ -17,13 +17,53 @@ import {
   getGeminiCandidateModels,
 } from "./gemini";
 import { extractResumeText } from "./resume-parser";
+import { detectResumeInsights } from "./role-detect";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { AtsBreakdown, AtsScoreData } from "@/lib/mocks/ats";
+
+export interface AtsScoreOptions {
+  /** Detected target role — makes keyword scoring role-aware. */
+  targetRole?: string | null;
+  /** Role-relevant keywords to reward when present in the resume. */
+  targetKeywords?: string[];
+}
+
+/** Role/skills insights persisted for a resume (resume_insights table). */
+export interface SavedResumeInsights {
+  primaryRole: string;
+  seniority: string;
+  topSkills: string[];
+  domains: string[];
+  keywords: string[];
+  suggestedKeywords: string[];
+}
 
 const GeminiAtsResponseSchema = z.object({
   keywords: z.number().min(0).max(30),
   tips: z.array(z.string()).min(1).max(5),
 });
+
+/**
+ * Normalize the text-extraction artifacts that PDF/DOCX parsers commonly inject
+ * into contact details, so every resume we score in the future still gets its
+ * contact block right when the email IS readable. Handles:
+ *   - zero-width chars, BOM, soft hyphen
+ *   - non-breaking space -> space
+ *   - full-width "@" / "." -> ASCII
+ *   - spaces around "@" collapsed ("name @ gmail" -> "name@gmail")
+ *   - spaces around "." collapsed ONLY when the dot is spaced on both sides,
+ *     which turns "gmail . com" into "gmail.com" but leaves a sentence like
+ *     "Engineer @ Meta. Built..." untouched so it is never read as an email.
+ */
+function normalizeContactText(raw: string): string {
+  return raw
+    .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "") // zero-width, BOM, soft hyphen
+    .replace(/\u00A0/g, " ") // non-breaking space -> space
+    .replace(/\uFF20/g, "@") // full-width @
+    .replace(/\uFF0E/g, ".") // full-width .
+    .replace(/[ \t]*@[ \t]*/g, "@") // spaces around @
+    .replace(/(?<=[a-z0-9])[ \t]+\.[ \t]+(?=[a-z0-9])/gi, "."); // "gmail . com" -> "gmail.com"
+}
 
 function computeRuleBasedParts(text: string): {
   sections: number;
@@ -71,18 +111,26 @@ function computeRuleBasedParts(text: string): {
     );
   }
 
-  // 3. Contact Info (0-15): email, phone, and LinkedIn/GitHub/portfolio
+  // 3. Contact Info (0-15): email, phone, and LinkedIn/GitHub/portfolio.
+  //    Match against a de-artifacted copy so spacing/zero-width chars injected
+  //    by the parser never hide a real contact detail.
   let contactInfo = 0;
-  const hasEmail = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(text);
-  const hasPhone = /(\+?\d[\d\s().-]{7,}\d)/.test(text);
-  const hasProfileLink = /(linkedin\.com|github\.com|https?:\/\/)/i.test(text);
+  const contactText = normalizeContactText(text);
+  // A valid email needs a letter in the domain label, which stops prose such as
+  // "Engineer @ Meta. Built ..." from being counted as a contact.
+  const hasEmail = /[a-z0-9._%+-]+@[a-z0-9-]*[a-z][a-z0-9-]*\.[a-z]{2,}/i.test(contactText);
+  const hasPhone = /(\+?\d[\d\s().-]{7,}\d)/.test(contactText);
+  const hasProfileLink = /(linkedin\s*\.\s*com|github\s*\.\s*com|https?:\/\/)/i.test(contactText);
 
   if (hasEmail) contactInfo += 6;
-  else fallbackTips.push("Include a professional email address in your contact header.");
+  else
+    fallbackTips.push(
+      "Add a plain-text email in your header. If it is already there, move it out of any image, header graphic, or text box so ATS parsers can read it."
+    );
   if (hasPhone) contactInfo += 5;
-  else fallbackTips.push("Add a reachable phone number in your contact header.");
+  else fallbackTips.push("Add a reachable phone number (e.g. +92 3XX XXXXXXX) in your contact header.");
   if (hasProfileLink) contactInfo += 4;
-  else fallbackTips.push("Include a LinkedIn or portfolio URL in your contact section.");
+  else fallbackTips.push("Add a LinkedIn or portfolio URL in your contact section.");
 
   // 4. Formatting signals (0-20): bullet points, clean lines, no excessive control/garbled chars
   let formatting = 10;
@@ -121,7 +169,10 @@ function sleep(ms: number): Promise<void> {
 /**
  * Score a resume's raw text for ATS compatibility.
  */
-export async function scoreResumeAts(resumeText: string): Promise<AtsScoreData> {
+export async function scoreResumeAts(
+  resumeText: string,
+  opts: AtsScoreOptions = {}
+): Promise<AtsScoreData> {
   const rules = computeRuleBasedParts(resumeText);
 
   let keywordsScore = Math.min(30, Math.round(
@@ -130,8 +181,13 @@ export async function scoreResumeAts(resumeText: string): Promise<AtsScoreData> 
   ));
   let tips = rules.fallbackTips.slice(0, 5);
 
+  const role = opts.targetRole?.trim();
+  const roleContext = role
+    ? `\nThe candidate is targeting the role: "${role}". Most "keywords" points come from how well the resume's terminology matches this target role — reward clear, role-relevant terminology and penalize generic filler.`
+    : "";
+
   const prompt = `You are an expert ATS (Applicant Tracking System) resume reviewer.
-Analyze ONLY the provided resume text (independent of any specific job).
+Analyze ONLY the provided resume text (independent of any specific job).${roleContext}
 Return strictly valid JSON:
 {
   "keywords": <integer 0 to 30>,
@@ -253,7 +309,23 @@ export async function analyzeAndSaveResumeAts(
   const fileType = resumeRow.file_type === "docx" ? "docx" : "pdf";
   const text = await extractResumeText(buffer, fileType);
 
-  const scoreData = await scoreResumeAts(text);
+  // Detect role/skills so scoring becomes resume-aware.
+  const insights = await detectResumeInsights(text);
+
+  const scoreData = await scoreResumeAts(text, {
+    targetRole: insights.primaryRole,
+    targetKeywords: insights.keywords,
+  });
+
+  // Surface role-relevant missing keywords as the top actionable tip.
+  if (insights.suggestedKeywords.length > 0) {
+    const keywordTip = `Add role-relevant keywords for ${insights.primaryRole}: ${insights.suggestedKeywords
+      .slice(0, 5)
+      .join(", ")}.`;
+    if (!scoreData.tips.includes(keywordTip)) {
+      scoreData.tips = [keywordTip, ...scoreData.tips].slice(0, 5);
+    }
+  }
 
   const { error: upsertErr } = await admin
     .from("resume_ats_scores")
@@ -272,5 +344,61 @@ export async function analyzeAndSaveResumeAts(
     throw new Error(`Could not save ATS score: ${upsertErr.message}`);
   }
 
+  // Persist insights (non-fatal — never block the ATS score from saving).
+  try {
+    const { error: insightsErr } = await admin
+      .from("resume_insights")
+      .upsert(
+        {
+          resume_id: resumeId,
+          user_id: userId,
+          primary_role: insights.primaryRole,
+          seniority: insights.seniority,
+          top_skills: insights.topSkills,
+          domains: insights.domains,
+          keywords: insights.keywords,
+          suggested_keywords: insights.suggestedKeywords,
+          source: insights.source,
+        },
+        { onConflict: "resume_id" }
+      );
+    if (insightsErr) {
+      console.warn("[analyzeAndSaveResumeAts] Could not save resume insights:", insightsErr.message);
+    }
+  } catch (insightsErr) {
+    console.warn("[analyzeAndSaveResumeAts] Insights persistence skipped:", insightsErr);
+  }
+
   return scoreData;
+}
+
+/**
+ * Read the persisted role/skills insights for a resume (owned by `userId`).
+ * Returns null when no insights have been generated yet.
+ */
+export async function getResumeInsights(
+  resumeId: string,
+  userId: string
+): Promise<SavedResumeInsights | null> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("resume_insights")
+    .select("primary_role, seniority, top_skills, domains, keywords, suggested_keywords")
+    .eq("resume_id", resumeId)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (!data) return null;
+
+  const asArray = (value: unknown): string[] =>
+    Array.isArray(value) ? (value as string[]).filter((v) => typeof v === "string") : [];
+
+  return {
+    primaryRole: (data.primary_role as string) ?? "",
+    seniority: (data.seniority as string) ?? "mid",
+    topSkills: asArray(data.top_skills),
+    domains: asArray(data.domains),
+    keywords: asArray(data.keywords),
+    suggestedKeywords: asArray(data.suggested_keywords),
+  };
 }

@@ -43,8 +43,9 @@ export async function GET(request: Request) {
   const next = resolveNext(searchParams.get("next"));
   const origin = resolveOrigin(request);
 
+  const supabase = await createClient();
+
   if (code) {
-    const supabase = await createClient();
     const tClient = performance.now();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     const tExchange = performance.now();
@@ -60,7 +61,19 @@ export async function GET(request: Request) {
     }
   }
 
-  // Something went wrong — never leave a blank page. Send to login with a
-  // readable error hint the login page already renders.
+  // Safety net: the sign-in may have already succeeded even though this
+  // callback could not complete (e.g. the code was already consumed, a provider
+  // returned no code, or a double-request raced here). If a valid session
+  // exists, the user IS signed in — forwarding them avoids showing a false
+  // "sign-in failed" on a successful login.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (user) {
+    return NextResponse.redirect(`${origin}${next}`);
+  }
+
+  // Something genuinely went wrong — never leave a blank page. Send to login
+  // with a readable error hint the login page already renders.
   return NextResponse.redirect(`${origin}/login?error=oauth_failed`);
 }

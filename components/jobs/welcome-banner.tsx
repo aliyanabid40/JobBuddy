@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Sparkles, RefreshCw, Clock } from "lucide-react";
+import { Radar, RefreshCw, Clock } from "lucide-react";
 
 interface WelcomeBannerProps {
   userName?: string;
@@ -38,15 +38,15 @@ export function WelcomeBanner({
   const displayName = userName ? userName.split(" ")[0] : "Candidate";
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-6 sm:p-7 shadow-xs">
+    <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-6 sm:p-7 shadow-xs animate-fade-in">
       <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="space-y-1.5 max-w-xl">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide bg-accent-soft text-accent-text border border-accent-border">
-            <Sparkles className="w-3.5 h-3.5" />
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-mono text-[11px] font-semibold uppercase tracking-[0.14em] bg-accent-soft text-accent-text border border-accent-border">
+            <Radar className="w-3.5 h-3.5" strokeWidth={1.5} />
             <span>AI Job Discovery Engine • Active</span>
           </div>
 
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground font-display">
             Welcome back, <span className="text-accent-text">{displayName}</span>
           </h1>
 
@@ -75,7 +75,7 @@ export function WelcomeBanner({
             id="refresh-jobs-cache-btn"
             onClick={onRefresh}
             disabled={isRefreshing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-accent-soft text-accent-text border border-accent-border hover:bg-accent-hover hover:text-accent-foreground transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-accent-soft text-accent-text border border-accent-border hover:bg-accent-hover hover:text-accent-foreground transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs press"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`}

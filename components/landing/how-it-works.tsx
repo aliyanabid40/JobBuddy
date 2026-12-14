@@ -28,7 +28,7 @@ function ProfileVisual() {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2.5">
-        <span className="size-9 rounded-full bg-gradient-to-br from-[#b9ff2e] to-[#7ccb0f]" aria-hidden="true" />
+        <span className="size-9 rounded-full bg-accent" aria-hidden="true" />
         <span className="space-y-1.5">
           <span className="block h-2.5 w-24 rounded-full bg-foreground/25" />
           <span className="block h-2 w-16 rounded-full bg-foreground/15" />
@@ -113,7 +113,7 @@ export function HowItWorks() {
         description="Set it up once, then let the agent handle the repetitive part of applying."
       />
 
-      <ol className="mt-12 grid gap-4 sm:gap-5 md:grid-cols-3">
+      <ol className="landing-reveal mt-12 grid gap-4 sm:gap-5 md:grid-cols-3">
         <Step index={1} title="Build your profile" visual={<ProfileVisual />}>
           Upload your resume and confirm your details. Everything the agent fills
           in comes from here.

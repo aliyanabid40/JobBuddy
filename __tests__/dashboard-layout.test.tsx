@@ -80,7 +80,7 @@ describe("Phase 3 — Dashboard Layout Components", () => {
   });
 
   describe("DashboardHeader", () => {
-    it("renders active route title and AI status badge", () => {
+    it("renders the active route title and sign-out action", () => {
       const mockUser = {
         email: "test@jobbuddy.ai",
         user_metadata: { full_name: "Test User" },
@@ -93,8 +93,9 @@ describe("Phase 3 — Dashboard Layout Components", () => {
       );
 
       expect(screen.getByText("Jobs")).toBeInTheDocument();
-      expect(screen.getByText("AI Agent Active")).toBeInTheDocument();
-      expect(screen.getByText("TU")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /sign out/i })
+      ).toBeInTheDocument();
     });
 
     it("renders theme toggle button with accessible label", () => {
@@ -110,7 +111,7 @@ describe("Phase 3 — Dashboard Layout Components", () => {
       );
 
       const toggleBtn = screen.getByRole("button", {
-        name: /switch to (white|black) background/i,
+        name: /switch to (light|dark) theme/i,
       });
       expect(toggleBtn).toBeInTheDocument();
     });

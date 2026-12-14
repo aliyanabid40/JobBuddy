@@ -306,7 +306,7 @@ export function ApplicationDetailsDrawer({
           {/* Progress Summary */}
           <div className="flex gap-4 mb-4">
             <div className="flex items-center gap-1 text-sm font-medium text-foreground">
-              <CheckCircle className="size-4 text-green-500" />
+              <CheckCircle className="size-4 text-success" />
               <span>What&apos;s Done: {filledCount}</span>
             </div>
             <div className="flex items-center gap-1 text-sm font-medium text-foreground">

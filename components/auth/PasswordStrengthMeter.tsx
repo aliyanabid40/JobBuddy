@@ -12,8 +12,8 @@ export function PasswordStrengthMeter({ score, hintText }: PasswordStrengthMeter
   const getSegmentColor = (index: number) => {
     if (index >= score) return "bg-progress-track";
     
-    if (score <= 1) return "bg-amber-500";
-    if (score <= 3) return "bg-amber-400";
+    if (score <= 1) return "bg-warning";
+    if (score <= 3) return "bg-warning";
     return "bg-accent";
   };
 

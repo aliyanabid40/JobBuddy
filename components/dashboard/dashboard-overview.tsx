@@ -86,7 +86,7 @@ function QuickStatsCard({
           <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
         </svg>
       ),
-      href: "/dashboard/jobs?view=saved",
+      href: ROUTES.savedJobs,
       iconClassName: "text-warning bg-warning-soft",
     },
   ];
@@ -96,13 +96,13 @@ function QuickStatsCard({
       <h2 className="text-xs font-semibold uppercase tracking-wider mb-4 text-muted-foreground">
         Quick Stats
       </h2>
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         {stats.map(({ id, label, value, icon, href, iconClassName }) => (
           <Link
             key={id}
             id={id}
             href={href}
-            className="flex flex-col items-center gap-2 p-3 rounded-xl transition-all duration-200 text-center group bg-muted border border-border hover:bg-accent-soft"
+            className="flex min-w-0 flex-col items-center gap-2 p-3 rounded-xl transition-all duration-200 text-center group bg-muted border border-border hover:bg-accent-soft"
           >
             <div className={`p-2 rounded-xl ${iconClassName}`}>
               {icon}

@@ -64,7 +64,7 @@ export const AuthInput = React.forwardRef<HTMLInputElement, AuthInputProps>(
         </div>
 
         {error ? (
-          <div className="flex items-center gap-1.5 text-error text-[13px] font-medium animate-in fade-in slide-in-from-top-1">
+          <div className="flex items-center gap-1.5 text-error text-[13px] font-medium animate-fade-in">
             <AlertCircle size={14} strokeWidth={2} />
             <span>{error}</span>
           </div>

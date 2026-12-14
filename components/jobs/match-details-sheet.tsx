@@ -14,7 +14,7 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
-import { Sparkles, CheckCircle2, AlertCircle, Lightbulb, TrendingUp } from "lucide-react";
+import { Target, CheckCircle2, AlertCircle, Lightbulb, TrendingUp } from "lucide-react";
 import { getMatchBadgeColor } from "@/config/match";
 import type { JobMatchDetails } from "@/lib/mocks/match";
 
@@ -45,7 +45,7 @@ export function MatchDetailsSheet({
               Match Intelligence
             </span>
             {isEstimated && (
-              <Badge variant="outline" className="text-[10px] text-amber-500 border-amber-500/40">
+              <Badge variant="outline" className="text-[10px] text-warning border-warning-border">
                 Estimated
               </Badge>
             )}
@@ -65,7 +65,7 @@ export function MatchDetailsSheet({
           >
             <div>
               <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider">
-                <Sparkles className={`w-4 h-4 ${badgeStyle.badgeText}`} />
+                <Target className={`w-4 h-4 ${badgeStyle.badgeText}`} strokeWidth={1.5} />
                 <span className={badgeStyle.badgeText}>{badgeStyle.label}</span>
               </div>
               <p className="text-xs text-muted-foreground mt-1">
@@ -146,7 +146,7 @@ export function MatchDetailsSheet({
           {/* Matched Keywords */}
           <div className="space-y-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-success" />
               <span>Matched Keywords ({matchedKeywords.length})</span>
             </h4>
             <div className="flex flex-wrap gap-1.5">
@@ -154,7 +154,7 @@ export function MatchDetailsSheet({
                 <Badge
                   key={i}
                   variant="outline"
-                  className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 text-xs px-2.5 py-0.5 rounded-md font-medium"
+                  className="bg-success-soft text-success border-success-border text-xs px-2.5 py-0.5 rounded-md font-medium"
                 >
                   {kw}
                 </Badge>
@@ -168,7 +168,7 @@ export function MatchDetailsSheet({
           {/* Missing Keywords */}
           <div className="space-y-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 text-amber-500" />
+              <AlertCircle className="w-3.5 h-3.5 text-warning" />
               <span>Missing Keywords ({missingKeywords.length})</span>
             </h4>
             <div className="flex flex-wrap gap-1.5">
@@ -176,7 +176,7 @@ export function MatchDetailsSheet({
                 <Badge
                   key={i}
                   variant="outline"
-                  className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 text-xs px-2.5 py-0.5 rounded-md font-medium"
+                  className="bg-warning-soft text-warning border-warning-border text-xs px-2.5 py-0.5 rounded-md font-medium"
                 >
                   +{kw}
                 </Badge>

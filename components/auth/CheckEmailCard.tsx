@@ -19,7 +19,7 @@ export function CheckEmailCard({
   resendCooldown,
 }: CheckEmailCardProps) {
   return (
-    <div className="w-full max-w-[440px] bg-card p-8 sm:p-12 rounded-[24px] border border-border shadow-[0_8px_30px_rgb(0,0,0,0.04)] flex flex-col items-center text-center space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="w-full max-w-[440px] surface-card p-8 sm:p-12 rounded-[24px] flex flex-col items-center text-center space-y-8 animate-rise">
       <div className="relative w-20 h-20 bg-accent-soft rounded-[24px] flex items-center justify-center text-accent-text">
         <Mail size={40} strokeWidth={1.5} />
         <div className="absolute -top-1 -right-1 w-6 h-6 bg-accent border-4 border-card rounded-full flex items-center justify-center shadow-sm">
@@ -28,7 +28,7 @@ export function CheckEmailCard({
       </div>
 
       <div className="space-y-3">
-        <h1 className="text-[28px] font-bold text-foreground tracking-tight">Check your email</h1>
+        <h1 className="text-balance font-display text-[28px] font-semibold text-foreground tracking-tight">Check your email</h1>
         <div className="text-muted-foreground text-[15px] leading-relaxed px-2 space-y-1">
           <p>We sent a verification link to</p>
           <p className="text-foreground font-bold underline decoration-accent decoration-2 underline-offset-4">{email}</p>

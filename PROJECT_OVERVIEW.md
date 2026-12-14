@@ -14,6 +14,7 @@ jobbuddy/
 │   │   ├── applications/         # Application CRUD, credits, answers, cancel, captcha-resume, session, suggest
 │   │   ├── apply/                # Legacy /api/apply alias & status polling endpoint
 │   │   ├── inngest/              # Inngest serve endpoint (GET, POST, PUT)
+│   │   ├── jobs/                 # Job helpers (e.g. [id]/location geocoding endpoint)
 │   │   ├── logo/                 # Company logo resolver endpoint
 │   │   └── user/                 # User saved-answers endpoints
 │   ├── auth/callback/            # Supabase OAuth / email auth callback route
@@ -26,7 +27,7 @@ jobbuddy/
 │   ├── auth/                     # Auth forms, Google button, password strength meter, layout
 │   ├── dashboard/                # Sidebar, header, credits widget, overview, onboarding dialog
 │   ├── dev/                      # Dev-only overflow audit tool
-│   ├── jobs/                     # Jobs dashboard, job row, apply dialog, platform selector, company logo
+│   ├── jobs/                     # Jobs dashboard, job row, apply dialog, platform selector, company logo, location map dialog
 │   ├── profile/                  # Profile editor, completeness card/ring, saved answers manager
 │   ├── resume/                   # Resume upload & list UI
 │   └── ui/                       # Reusable shadcn / Base UI primitives
@@ -40,7 +41,7 @@ jobbuddy/
 │   ├── automation/               # Browserbase + Stagehand browser automation, ATS adapters, form filler, page classifier
 │   │   └── adapters/             # Platform-specific URL & selector adapters (Greenhouse, Lever, Workable, Wellfound)
 │   ├── inngest/                  # Inngest client, typed event schemas, background workflow functions, run guards
-│   ├── jobs/                     # Tavily search client, query builder/parser, normalizer, match scorer, DB cache
+│   ├── jobs/                     # Tavily search client, query builder/parser, normalizer, match scorer, DB cache, geocoding, URL liveness preflight
 │   ├── logo/                     # Company logo resolution & letter-avatar fallback
 │   ├── supabase/                 # Supabase browser, server (SSR), and admin (service role) clients
 │   ├── text/                     # Smart text utilities
@@ -49,7 +50,7 @@ jobbuddy/
 ├── src/
 │   ├── agents/aiApplyGraph.ts    # LangGraph state-machine orchestration for AI Apply
 │   └── lib/jobs/tavily.ts
-├── supabase/migrations/          # Incremental PostgreSQL schema & RLS migrations (001–019)
+├── supabase/migrations/          # Incremental PostgreSQL schema & RLS migrations (001–028)
 ├── scripts/                      # Maintenance scripts (e.g., closeStaleSessions.ts)
 ├── tests/                        # Node.js built-in test runner suites (`npm test`)
 ├── __tests__/                    # Jest + React Testing Library UI/unit tests (`npm run test:jest`)
@@ -70,6 +71,7 @@ jobbuddy/
 - **Browser Automation:** Browserbase (`@browserbasehq/sdk` `^2.22.0`) + Stagehand (`@browserbasehq/stagehand` `^4.3.0`) + LangGraph (`@langchain/langgraph` `^1.7.5`, `@langchain/core` `^1.5.0`)
 - **AI & Search:** Google Gemini (`@google/genai` `^2.30.0`) and Tavily Search (`@tavily/core` `^0.7.14`)
 - **Document Parsing & Validation:** `unpdf` `^1.9.1` (PDF), `mammoth` `^1.13.0` (DOCX), `zod` `^4.6.7`
+- **Maps:** Leaflet `^1.9.4` + `react-leaflet` `^5.0.0` with OpenStreetMap tiles and geocoding via OpenStreetMap Nominatim — free, no API key or billing
 - **Testing:** Node.js `node --test` (`tests/**/*.test.mjs`) and Jest + React Testing Library (`__tests__/**`)
 
 ---
@@ -114,6 +116,7 @@ jobbuddy/
 | `/api/user/saved-answers` | `GET` | List reusable saved answers for the authenticated user |
 | `/api/user/saved-answers/[id]` | `PATCH`, `DELETE` | Update or delete a reusable saved answer |
 | `/api/logo/resolve` | `POST` | Resolve and cache company logos |
+| `/api/jobs/[id]/location` | `GET` | Resolve a job's coordinates for the location map (`jobs_cache` rows or `saved_jobs` snapshots), lazily geocoding + caching the result |
 
 ---
 
@@ -131,8 +134,9 @@ All tables live in PostgreSQL (`public` schema) with Supabase Row-Level Security
 - **`subscriptions`**: `id` (uuid PK), `user_id` (uuid unique FK), `plan` (text: `free`/`pro`/`unlimited`), `stripe_customer_id` (text), `stripe_subscription_id` (text), `status` (text), `period_end` (timestamptz), `created_at` (timestamptz), `updated_at` (timestamptz)
 - **`daily_apply_usage`**: `id` (uuid PK), `user_id` (uuid FK), `date` (date), `count` (integer)
 - **`user_credits`**: `user_id` (uuid PK/FK), `credits` (integer), `updated_at` (timestamptz)
-- **`jobs_cache`**: `id` (uuid PK), `user_id` (uuid FK), `title` (text), `company` (text), `platform` (text), `url` (text), `job_url` (text), `source_url` (text), `location` (text), `salary` (text), `level` (text), `experience_level` (text), `job_type` (text), `match_score` (integer), `is_saved` (boolean), `saved_status` (boolean), `applied_status` (text), `description` (text), `tags` (jsonb), `company_logo` (text), `company_domain` (text), `logo_source` (text), `logo_checked_at` (timestamptz), `posted_at` (timestamp), `fetched_at` (timestamptz), `created_at` (timestamptz)
+- **`jobs_cache`**: `id` (uuid PK), `user_id` (uuid FK), `title` (text), `company` (text), `platform` (text), `url` (text), `job_url` (text), `source_url` (text), `location` (text), `salary` (text), `level` (text), `experience_level` (text), `job_type` (text), `match_score` (integer), `is_saved` (boolean), `saved_status` (boolean), `applied_status` (text), `description` (text), `tags` (jsonb), `company_logo` (text), `company_domain` (text), `logo_source` (text), `logo_checked_at` (timestamptz), `posted_at` (timestamp), `fetched_at` (timestamptz), `latitude` (double precision), `longitude` (double precision), `geocode_status` (text: `pending`/`resolved`/`not_found`), `created_at` (timestamptz)
 - **`job_fetch_log`**: `user_id` (uuid PK/FK), `last_fetched_at` (timestamptz), `job_count` (integer), `query_used` (text)
+- **`saved_jobs`**: `id` (uuid PK), `user_id` (uuid FK), `job_id` (uuid, original `jobs_cache` id — not a FK), `job_url` (text, de-dup key), `job_data` (jsonb, full normalized Job snapshot + cached `latitude`/`longitude`/`geocode_status`), `created_at` (timestamptz)
 - **`job_applications`**: `id` (uuid PK), `user_id` (uuid FK), `job_id` (uuid), `platform` (text), `job_url` (text), `canonical_apply_url` (text), `job_title` (text), `company` (text), `status` (text), `status_message` (text), `detected_fields` (jsonb), `field_mappings` (jsonb), `missing_fields` (jsonb), `filled_fields` (jsonb), `browserbase_session_id` (text), `browserbase_session_url` (text), `error` (text), `error_log` (text), `error_code` (text), `failure_reason` (text), `failed_step` (text), `attempts` (integer), `attempt_count` (integer), `idempotency_key` (uuid), `usage_date` (date), `credit_reserved_at` (timestamptz), `credit_refunded_at` (timestamptz), `created_at` (timestamptz), `updated_at` (timestamptz)
 - **`application_answers`**: `id` (uuid PK), `application_id` (uuid FK), `user_id` (uuid FK), `question_key` (text), `field_key` (text), `category` (text), `label` (text), `answer` (text), `status` (text), `source` (text), `created_at` (timestamptz), `updated_at` (timestamptz)
 - **`user_saved_answers`**: `id` (uuid PK), `user_id` (uuid FK), `field_key` (text), `category` (text), `label` (text), `answer` (jsonb), `created_at` (timestamptz), `updated_at` (timestamptz)
@@ -173,7 +177,7 @@ Implemented in `features/resume/actions.ts` (`uploadAndParseResume`) and `lib/ai
 
 Served via `/api/inngest` (`lib/inngest/functions.ts`), the production Apply Flow uses 5 registered Inngest functions and a strict deadline/cleanup guard (`executeWithRunDeadline`, `runAutomationStep`):
 
-1. **Trigger (`POST /api/applications`):** Authenticates the user, checks/reserves a daily credit atomically, inserts a `job_applications` row (`status = "queued"`), and sends `ApplicationDetectEvent` (`job/application.detect`).
+1. **Trigger (`POST /api/applications`):** Authenticates the user, runs a best-effort liveness preflight on the canonical apply URL (`lib/jobs/liveness.ts` — a removed posting returning 404/410 is rejected before any credit is reserved or queued), checks/reserves a daily credit atomically, inserts a `job_applications` row (`status = "queued"`), and sends `ApplicationDetectEvent` (`job/application.detect`).
 2. **Function 1 — `detectApplicationFields`:**
    - Loads application, profile, resume, and `user_saved_answers` (`loadDetectContext`).
    - Opens the normalized apply URL in a Browserbase + Stagehand session (`detectRequiredFields`), dismisses cookie overlays (`dismissCookieBanner`), classifies the page (`classifyPage` — resolving `job_list` pages or rejecting `job_mismatch`/`wrong_page_listing`), and locates/extracts form fields (`findApplicationForm` + `scrollAndScanPage`).
@@ -207,4 +211,26 @@ Enforced through `subscriptions`, `daily_apply_usage`, and PostgreSQL stored pro
 
 - **Gemini Model Name Env Var:** `GEMINI_MODEL` (configured in `lib/ai/gemini.ts`, defaults to `"gemini-3.5-flash-lite"`).
 - **Gemini Keys:** `GEMINI_API_KEY`, `GEMINI_API_KEY_SECONDARY`, `GEMINI_API_KEYS`.
-- **Other Providers:** `TAVILY_API_KEY`, `BROWSERBASE_API_KEY`, `BROWSERBASE_PROJECT_ID`, `STAGEHAND_MODEL`, `STAGEHAND_MODEL_API_KEY`.
+- **Other Providers:** `TAVILY_API_KEY`, `BROWSERBASE_API_KEY`, `BROWSERBASE_PROJECT_ID`, `STAGEHAND_MODEL`, `STAGEHAND_MODEL_API_KEY`
+
+---
+
+## 10. Job Location Mapping (Leaflet + OpenStreetMap)
+
+Every `JobRow` (`components/jobs/job-row.tsx`) — on both `/dashboard/jobs` and `/dashboard/saved-jobs` — renders a **View Location** button that opens `components/jobs/job-location-map.tsx`. The map is **Leaflet + OpenStreetMap only** (no Google Maps / Mapbox, no API key or billing).
+
+### Endpoint: `GET /api/jobs/[id]/location`
+- **Source resolution:** the `id` may belong to a live `jobs_cache` row OR a durable `saved_jobs` snapshot. Because `jobs_cache` is fully replaced on every refresh, saved jobs keep the original cache id in `saved_jobs.job_id` (and `job_data.id`), so the route falls back to `saved_jobs` when no cache row matches — which means **every job on both pages resolves**.
+- **Response:** `{ ok, latitude, longitude, geocode_status, location_text, company, title }`.
+
+### Geocoding pipeline (`lib/jobs/geocode.ts`)
+1. **Gemini (address cleanup only):** `title + company + location` is turned into one clean, searchable address string — the title/company are included because the city is often embedded there (e.g. a trailing `- Berlin`). Gemini is **never** asked for coordinates (it hallucinates them). Falls back to a naive join when Gemini is unavailable.
+2. **Nominatim (real coordinates):** the clean address is resolved via `https://nominatim.openstreetmap.org/search` with a descriptive `User-Agent`, throttled to **1 request/second**.
+3. **Caching:** resolved (and not-found) results are persisted where the job actually lives — `jobs_cache.latitude/longitude/geocode_status` for live rows, or merged into `saved_jobs.job_data` for saved rows — so a second click never re-hits the external API.
+
+### Map dialog behaviour (`components/jobs/job-location-map.tsx`)
+- **Resolved:** `MapContainer` with two layers — an OSM `TileLayer` base plus a brand-`#A8F510` `CircleMarker` — and a popup showing job title, company, location, match %, an "Apply on Company Site" link, and an "Open in Google Maps" link.
+- **Remote:** a "🌐 Remote Position" card (no map, no pin), detected via `normalizeWorkMode`.
+- **Unresolvable:** a "❌ Location Not Found" card with company info and a "View Job Details" button.
+- **Google Maps hand-off:** every state shows an "Open in Google Maps" action (a brand-lime footer button plus popup links) that opens `https://www.google.com/maps/search/?api=1&query=<company>, <location>` in a new tab — no API key, and it surfaces Google's full place detail (reviews, photos, hours, phone, directions) that OpenStreetMap lacks. The OSM dialog stays as a free, key-less in-app preview.
+- Leaflet primitives are loaded via `next/dynamic` with `ssr: false` (client-only); `leaflet/dist/leaflet.css` is imported in the map component.

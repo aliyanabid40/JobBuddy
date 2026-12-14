@@ -1,30 +1,59 @@
-import { extractText } from "unpdf";
+import { extractText, extractLinks } from "unpdf";
 import mammoth from "mammoth";
 import { createGeminiClient, getGeminiApiKeys, getGeminiCandidateModels } from "./gemini";
 import { ParsedResumeData, ParsedResumeSchema } from "@/features/resume/schema";
 
+/** Visible text plus every real hyperlink found in the document. */
+export interface ResumeContent {
+  text: string;
+  links: string[];
+}
+
 /**
- * Extracts raw textual content from PDF or DOCX file buffer.
- * Throws immediately with a descriptive error if the extracted text is empty,
- * rather than forwarding an empty body to Gemini.
+ * Extracts the visible text AND the clickable link annotations from a resume.
+ *
+ * PDF hyperlinks are stored as `/Annots -> /Link -> /URI` objects and are NOT
+ * part of the text stream, so `extractText` alone silently drops every project
+ * and certification URL. Returning them separately lets the AI match the right
+ * URL to the right entry instead of guessing from truncated text fragments.
  */
-export async function extractResumeText(
+export async function extractResumeContent(
   buffer: Buffer,
   fileType: "pdf" | "docx"
-): Promise<string> {
+): Promise<ResumeContent> {
   if (fileType === "pdf") {
+    const bytes = buffer.buffer.slice(
+      buffer.byteOffset,
+      buffer.byteOffset + buffer.byteLength
+    ) as ArrayBuffer;
+
+    // PDF.js TRANSFERS (detaches) the ArrayBuffer into its worker on every
+    // extract call, so each call needs its own independent copy of the bytes —
+    // otherwise the second call reuses a detached buffer and throws
+    // "Cannot transfer object of unsupported type." Both copies are made here,
+    // before either call runs, while the source is still live.
+    const textBytes = new Uint8Array(bytes);
+    const linkBytes = new Uint8Array(bytes.slice(0));
+
     let combined = "";
     try {
-      const cleanArrayBuffer = buffer.buffer.slice(
-        buffer.byteOffset,
-        buffer.byteOffset + buffer.byteLength
-      );
-      const uint8 = new Uint8Array(cleanArrayBuffer);
-      const { text } = await extractText(uint8, { mergePages: true });
+      const { text } = await extractText(textBytes, { mergePages: true });
       combined = Array.isArray(text) ? text.join("\n") : (text ?? "");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to parse PDF document.";
       throw new Error(`PDF extraction failed: ${msg}`);
+    }
+
+    // Link annotations are best-effort: a malformed PDF must not fail the whole
+    // parse, and older/mocked unpdf builds may not expose `extractLinks`.
+    let annotationLinks: string[] = [];
+    try {
+      if (typeof extractLinks === "function") {
+        const { links } = await extractLinks(linkBytes);
+        annotationLinks = (links ?? []).map((l) => String(l));
+      }
+    } catch {
+      annotationLinks = [];
     }
 
     // Explicit post-extraction length guard — fail fast before hitting Gemini
@@ -39,7 +68,11 @@ export async function extractResumeText(
         `PDF text extraction returned too little text (${trimmed.length} chars). The file may be corrupted or image-only.`
       );
     }
-    return trimmed;
+
+    return {
+      text: trimmed,
+      links: mergeLinks(annotationLinks, extractUrlsFromText(trimmed)),
+    };
   }
 
   if (fileType === "docx") {
@@ -64,10 +97,75 @@ export async function extractResumeText(
         `DOCX text extraction returned too little text (${trimmed.length} chars). The file may be corrupted.`
       );
     }
-    return trimmed;
+    return { text: trimmed, links: extractUrlsFromText(trimmed) };
   }
 
   throw new Error(`Unsupported file type: ${fileType}. Only PDF and DOCX are supported.`);
+}
+
+/**
+ * Backwards-compatible text-only entry point. Prefer `extractResumeContent`
+ * when the caller also needs the discovered hyperlinks.
+ */
+export async function extractResumeText(
+  buffer: Buffer,
+  fileType: "pdf" | "docx"
+): Promise<string> {
+  const { text } = await extractResumeContent(buffer, fileType);
+  return text;
+}
+
+/** Matches absolute (http/https/www) and bare-domain URLs inside visible text. */
+const URL_PATTERN =
+  /(?:https?:\/\/|www\.)[^\s<>()"'`]+|\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.(?:com|net|org|io|dev|me|app|ai|co|xyz|tech|gg|sh|id|info|site|online|page|live|link|store|blog)(?:\/[^\s<>()"'`]*)?/gi;
+
+/** Pulls URL-like substrings out of plain text (trailing punctuation stripped). */
+export function extractUrlsFromText(text: string): string[] {
+  if (!text) return [];
+  const matches = text.match(URL_PATTERN) ?? [];
+  return matches.map((m) => m.replace(/[.,;:)\]}]+$/, ""));
+}
+
+/**
+ * Normalises a candidate URL. Bare domains get an https:// prefix and invalid
+ * or non-http(s) values are dropped (""). This is what kills truncated junk
+ * such as "clokdata-yb" that a model may otherwise persist as a website URL.
+ */
+export function normaliseUrl(value: string | null | undefined): string {
+  let v = (value ?? "").trim().replace(/[.,;:)\]}]+$/, "");
+  if (!v) return "";
+  if (!/^https?:\/\//i.test(v)) {
+    if (v.toLowerCase().startsWith("www.") || /^[\w-]+(\.[\w-]+)+(\/.*)?$/i.test(v)) {
+      v = `https://${v}`;
+    } else {
+      return "";
+    }
+  }
+  try {
+    const parsed = new URL(v);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    if (!parsed.hostname.includes(".")) return "";
+    return v;
+  } catch {
+    return "";
+  }
+}
+
+/** Validates, normalises, de-duplicates and merges multiple URL groups. */
+function mergeLinks(...groups: string[][]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const group of groups) {
+    for (const raw of group) {
+      const url = normaliseUrl(raw);
+      if (!url) continue;
+      const key = url.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(url);
+    }
+  }
+  return out;
 }
 
 /**
@@ -87,6 +185,8 @@ STRICT RULES:
 7. For educations array: each entry has institution (non-empty), degree, field_of_study, start_date, end_date, gpa.
 8. For projects array: each entry has title (non-empty), description, url, github_url, and technologies (array of technology name strings).
 9. For certifications array: each entry has name (non-empty), issuer, issue_date, expiration_date, credential_url.
+10. URL FIELDS (profile.website_url, profile.github_url, profile.linkedin_url, projects[].url, projects[].github_url, certifications[].credential_url): copy them EXACTLY as they appear. When a "DETECTED HYPERLINKS" list is supplied below, match each link to the correct entry by context (project name, issuer, repository name) and use it verbatim. NEVER invent, guess, shorten, or truncate a URL, and never reuse one entry's URL for a different entry or as the personal website.
+11. If a URL cannot be determined with confidence for an entry, leave it as an empty string "".
 
 OUTPUT FORMAT: Return ONLY a single valid JSON object. No markdown, no code fences, no extra commentary.
 {
@@ -167,9 +267,11 @@ function normaliseResumePayload(raw: unknown): unknown {
       // "name" → "title"
       if (!p.title && p.name) { p.title = p.name; delete p.name; }
       if (!Array.isArray(p.technologies)) p.technologies = [];
-      for (const key of ["title", "description", "url", "github_url"]) {
+      for (const key of ["title", "description"]) {
         if (typeof p[key] !== "string") p[key] = "";
       }
+      p.url = normaliseUrl(typeof p.url === "string" ? p.url : "");
+      p.github_url = normaliseUrl(typeof p.github_url === "string" ? p.github_url : "");
       return p;
     });
   }
@@ -206,9 +308,12 @@ function normaliseResumePayload(raw: unknown): unknown {
     obj.certifications = obj.certifications.map((c: unknown) => {
       if (typeof c !== "object" || c === null) return c;
       const cert = c as Record<string, unknown>;
-      for (const key of ["name", "issuer", "issue_date", "expiration_date", "credential_url"]) {
+      for (const key of ["name", "issuer", "issue_date", "expiration_date"]) {
         if (typeof cert[key] !== "string") cert[key] = "";
       }
+      cert.credential_url = normaliseUrl(
+        typeof cert.credential_url === "string" ? cert.credential_url : ""
+      );
       return cert;
     });
   }
@@ -216,8 +321,13 @@ function normaliseResumePayload(raw: unknown): unknown {
   // Ensure profile fields are all strings
   if (typeof obj.profile === "object" && obj.profile !== null) {
     const profile = obj.profile as Record<string, unknown>;
-    for (const key of ["full_name", "email", "phone", "location", "github_url", "linkedin_url", "website_url", "summary"]) {
+    for (const key of ["full_name", "email", "phone", "location", "summary"]) {
       if (typeof profile[key] !== "string") profile[key] = "";
+    }
+    for (const key of ["github_url", "linkedin_url", "website_url"]) {
+      profile[key] = normaliseUrl(
+        typeof profile[key] === "string" ? (profile[key] as string) : ""
+      );
     }
   }
 
@@ -229,11 +339,23 @@ function normaliseResumePayload(raw: unknown): unknown {
  * Uses strict JSON mode (responseMimeType: application/json) and normalises
  * the payload before Zod validation to handle common model output variations.
  */
-export async function parseResumeWithGemini(resumeText: string): Promise<ParsedResumeData> {
+export async function parseResumeWithGemini(
+  resumeText: string,
+  detectedLinks: string[] = []
+): Promise<ParsedResumeData> {
   // Pre-flight guard: don't hit the AI with empty text
   if (!resumeText || resumeText.trim().length === 0) {
     throw new Error("Resume text is empty. Text extraction must have failed before reaching the AI parser.");
   }
+
+  // Hyperlinks found via PDF annotations / inline URLs. Giving the model the
+  // real list lets it match URLs to the right entry instead of guessing.
+  const linksBlock =
+    detectedLinks.length > 0
+      ? `\n\nDETECTED HYPERLINKS (real clickable URLs found in the document — match each to the correct project or certification and use it verbatim; never invent or truncate):\n${detectedLinks
+          .map((u, i) => `${i + 1}. ${u}`)
+          .join("\n")}`
+      : "";
 
   const keys = getGeminiApiKeys();
   const models = getGeminiCandidateModels();
@@ -253,7 +375,7 @@ export async function parseResumeWithGemini(resumeText: string): Promise<ParsedR
       try {
         const response = await client.models.generateContent({
           model,
-          contents: `RESUME TEXT:\n"""\n${resumeText}\n"""`,
+          contents: `RESUME TEXT:\n"""\n${resumeText}\n"""${linksBlock}`,
           config: {
             systemInstruction: SYSTEM_PROMPT,
             responseMimeType: "application/json",

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { extractResumeText, parseResumeWithGemini } from "@/lib/ai/resume-parser";
+import { extractResumeContent, parseResumeWithGemini } from "@/lib/ai/resume-parser";
 import {
   ProfileInfoSchema,
   SkillItemSchema,
@@ -67,10 +67,11 @@ export async function uploadAndParseResume(formData: FormData): Promise<ActionRe
       return { ok: false, error: "Corrupted document stream - File size is 0 bytes." };
     }
 
-    // Limit to 10MB
-    const MAX_SIZE = 10 * 1024 * 1024;
+    // Limit to 4MB — matches serverActions.bodySizeLimit (next.config.ts) and
+    // stays under Vercel's ~4.5MB serverless request-body ceiling.
+    const MAX_SIZE = 4 * 1024 * 1024;
     if (measuredFileSize > MAX_SIZE) {
-      return { ok: false, error: "File exceeds maximum size limit of 10MB." };
+      return { ok: false, error: "File exceeds maximum size limit of 4MB." };
     }
 
     // 1. Upload to Supabase Storage using adminClient to ensure bucket exists and bypass Storage RLS barriers
@@ -121,10 +122,15 @@ export async function uploadAndParseResume(formData: FormData): Promise<ActionRe
 
     const resumeId = resumeInsertRes.data.id;
 
-    // 3. Extract text — fail fast with a clear error if extraction yields nothing
+    // 3. Extract text + hyperlinks — fail fast with a clear error if extraction
+    // yields nothing. Link annotations are captured separately so real project /
+    // certification URLs survive instead of being dropped with the text stream.
     let extractedText = "";
+    let detectedLinks: string[] = [];
     try {
-      extractedText = await extractResumeText(buffer, fileType);
+      const content = await extractResumeContent(buffer, fileType);
+      extractedText = content.text;
+      detectedLinks = content.links;
     } catch (extractErr: unknown) {
       await supabase
         .from("resumes")
@@ -151,7 +157,7 @@ export async function uploadAndParseResume(formData: FormData): Promise<ActionRe
     // 4. Parse with Gemini AI
     let parsedData: ParsedResumeData;
     try {
-      parsedData = await parseResumeWithGemini(extractedText);
+      parsedData = await parseResumeWithGemini(extractedText, detectedLinks);
     } catch (parseErr: unknown) {
       await supabase
         .from("resumes")

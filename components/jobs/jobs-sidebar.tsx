@@ -2,11 +2,12 @@
 
 import React from "react";
 import Link from "next/link";
-import { UserCheck, Sparkles, Clock, Bookmark, ArrowUpRight } from "lucide-react";
+import { UserCheck, Bot, Clock, Bookmark, ArrowUpRight } from "lucide-react";
 import { ROUTES } from "@/lib/routes";
+import type { DetailedCompleteness } from "@/lib/profile/completeness";
 
 interface JobsSidebarProps {
-  completenessScore: number;
+  completeness: DetailedCompleteness;
   lastFetchedAt: string | null;
   savedJobsCount: number;
   totalJobsCount: number;
@@ -28,11 +29,12 @@ function formatRelativeTime(isoString: string | null): string {
 }
 
 export function JobsSidebar({
-  completenessScore = 85,
+  completeness,
   lastFetchedAt,
   savedJobsCount = 0,
   totalJobsCount = 0,
 }: JobsSidebarProps) {
+  const completenessScore = completeness.overall;
   const radius = 34;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference - (completenessScore / 100) * circumference;
@@ -50,7 +52,7 @@ export function JobsSidebar({
       <div className="rounded-2xl p-5 space-y-4 bg-card border border-border">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <h3 className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-accent-text">
               Profile Completeness
             </h3>
             <p className="text-[11px] text-muted-foreground mt-0.5">
@@ -103,12 +105,12 @@ export function JobsSidebar({
         {/* Breakdown sub-bars */}
         <div className="space-y-2 pt-1 border-t border-border">
           {[
-            { label: "Profile & Role", pct: Math.min(completenessScore + 10, 100) },
-            { label: "Skills & Tech", pct: completenessScore },
-            { label: "Experience", pct: Math.max(completenessScore - 10, 0) },
-            { label: "Education", pct: Math.max(completenessScore - 5, 0) },
-          ].map((item) => (
-            <div key={item.label} className="space-y-1">
+            { label: "Profile & Role", pct: completeness.personal },
+            { label: "Skills & Tech", pct: completeness.skills },
+            { label: "Experience", pct: completeness.experience },
+            { label: "Education", pct: completeness.education },
+          ].map((item, i) => (
+            <div key={item.label} className="space-y-1 animate-rise" style={{ animationDelay: `${i * 40}ms` }}>
               <div className="flex justify-between text-[10px] text-muted-foreground">
                 <span>{item.label}</span>
                 <span className="tabular-nums font-medium text-foreground">
@@ -131,7 +133,7 @@ export function JobsSidebar({
         <Link
           href={ROUTES.profile}
           prefetch={false}
-          className="flex items-center justify-center gap-1.5 w-full py-2 rounded-xl text-xs font-semibold text-center transition-all duration-200 cursor-pointer bg-accent-soft border border-accent-border text-accent-text hover:bg-accent-hover hover:text-accent-foreground"
+          className="flex items-center justify-center gap-1.5 w-full py-2 rounded-xl text-xs font-semibold text-center transition-all duration-200 cursor-pointer bg-accent-soft border border-accent-border text-accent-text hover:bg-accent-hover hover:text-accent-foreground press"
         >
           <span>Enhance Profile</span>
           <ArrowUpRight className="w-3.5 h-3.5" />
@@ -141,7 +143,7 @@ export function JobsSidebar({
       {/* ── 2. Recent Activity Widget ── */}
       <div className="rounded-2xl p-5 space-y-4 bg-card border border-border">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <h3 className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-accent-text">
             Recent Activity
           </h3>
           <span className="text-[10px] text-muted-foreground">Live feed</span>
@@ -149,7 +151,7 @@ export function JobsSidebar({
 
         <div className="space-y-3">
           {/* Feed item: jobs cache */}
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3 animate-rise" style={{ animationDelay: "40ms" }}>
             <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 bg-accent-soft text-accent-text">
               <Clock className="w-3.5 h-3.5" />
             </div>
@@ -169,7 +171,7 @@ export function JobsSidebar({
           </div>
 
           {/* Feed item: saved jobs */}
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3 animate-rise" style={{ animationDelay: "80ms" }}>
             <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 bg-muted text-muted-foreground">
               <Bookmark className="w-3.5 h-3.5" />
             </div>
@@ -184,9 +186,9 @@ export function JobsSidebar({
           </div>
 
           {/* Feed item: AI Agent */}
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3 animate-rise" style={{ animationDelay: "120ms" }}>
             <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 bg-muted text-muted-foreground">
-              <Sparkles className="w-3.5 h-3.5" />
+              <Bot className="w-3.5 h-3.5" />
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-xs text-foreground leading-snug font-medium">

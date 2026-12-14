@@ -80,8 +80,8 @@ export function OnboardingDialog({ initialOnboardingDone }: OnboardingDialogProp
       setErrorMessage("Please select a PDF or DOCX resume file.");
       return;
     }
-    if (selectedFile.size > 10 * 1024 * 1024) {
-      setErrorMessage("File exceeds the 10MB size limit.");
+    if (selectedFile.size > 4 * 1024 * 1024) {
+      setErrorMessage("File exceeds the 4MB size limit.");
       return;
     }
     setFile(selectedFile);
@@ -157,14 +157,13 @@ export function OnboardingDialog({ initialOnboardingDone }: OnboardingDialogProp
     <Dialog open={isOpen} onOpenChange={() => {}}>
       <DialogContent
         showCloseButton={false}
-        className="sm:max-w-xl border border-border bg-card p-6 md:p-8 text-foreground shadow-2xl rounded-2xl"
+        className="sm:max-w-xl border border-border bg-card p-6 md:p-8 text-foreground shadow-2xl rounded-2xl dialog-enter"
       >
         <DialogHeader className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-soft border border-accent-border text-accent-text text-xs font-medium w-fit">
-            <HugeiconsIcon icon={SparklesIcon} size={14} />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-soft border border-accent-border text-accent-text font-mono text-xs font-medium uppercase tracking-[0.14em] w-fit">
             <span>Welcome to JobBuddy</span>
           </div>
-          <DialogTitle className="text-2xl font-bold tracking-tight text-foreground">
+          <DialogTitle className="text-2xl font-bold tracking-tight text-foreground font-display">
             Upload your resume to get started
           </DialogTitle>
           <DialogDescription className="text-muted-foreground text-sm leading-relaxed">
@@ -226,7 +225,7 @@ export function OnboardingDialog({ initialOnboardingDone }: OnboardingDialogProp
                     Drop your resume here, or{" "}
                     <span className="text-accent-text underline underline-offset-4">browse</span>
                   </p>
-                  <p className="text-xs text-muted-foreground mt-1">Supports PDF or DOCX (up to 10MB)</p>
+                  <p className="text-xs text-muted-foreground mt-1">Supports PDF or DOCX (up to 4MB)</p>
                 </div>
               </div>
             )}

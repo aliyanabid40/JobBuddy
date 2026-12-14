@@ -18,6 +18,15 @@ export interface AtsScoreData {
   analyzedAt?: string;
 }
 
+/** AI-detected role/skills insights for a resume (resume_insights table). */
+export interface AtsInsights {
+  primaryRole: string;
+  seniority: string;
+  topSkills: string[];
+  domains: string[];
+  suggestedKeywords: string[];
+}
+
 export function getAtsLabel(score: number): {
   label: "Needs work" | "Good" | "Excellent";
   colorClass: string;

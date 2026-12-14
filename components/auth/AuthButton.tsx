@@ -21,9 +21,9 @@ export function AuthButton({
     <button
       disabled={isLoading || props.disabled}
       className={cn(
-        "w-full h-[52px] flex items-center justify-center gap-2 px-6 rounded-[12px] font-semibold transition-all",
-        "bg-accent text-accent-foreground hover:bg-accent-hover active:bg-accent-strong",
-        "disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-accent",
+        "w-full h-[52px] flex items-center justify-center gap-2 px-6 rounded-[12px] font-semibold",
+        "btn-primary press",
+        "disabled:opacity-60 disabled:cursor-not-allowed",
         className
       )}
       {...props}

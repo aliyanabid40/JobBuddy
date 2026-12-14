@@ -75,7 +75,7 @@ async function DashboardShell({ children, user }: DashboardShellProps) {
   return (
     <>
       <AppSidebar user={user} />
-      <SidebarInset className="flex min-h-screen flex-col bg-background text-foreground">
+      <SidebarInset className="flex min-h-[100dvh] flex-col bg-background text-foreground">
         <DashboardHeader user={user} />
         <div className="flex-1 bg-background p-4 text-foreground md:p-6 lg:p-8">
           {children}

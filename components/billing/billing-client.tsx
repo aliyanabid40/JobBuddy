@@ -11,7 +11,7 @@ import {
   Infinity as InfinityIcon,
   Loader2,
   Receipt,
-  Sparkles,
+  Gift,
   Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -60,7 +60,7 @@ const PLAN_ICONS: Record<
   PlanId,
   React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>
 > = {
-  free: Sparkles,
+  free: Gift,
   pro: Zap,
   unlimited: InfinityIcon,
 };
@@ -249,7 +249,7 @@ export function BillingClient({
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">
+        <h1 className="text-2xl font-bold tracking-tight text-foreground font-display">
           Billing &amp; Subscription
         </h1>
         <p className="text-sm text-muted-foreground">
@@ -299,7 +299,7 @@ export function BillingClient({
             <div className="flex items-center justify-between gap-2">
               <h2
                 id="current-plan-heading"
-                className="text-sm font-semibold uppercase tracking-wide text-muted-foreground"
+                className="text-sm font-semibold uppercase tracking-[0.14em] font-mono text-accent-text"
               >
                 Current Plan
               </h2>
@@ -317,7 +317,7 @@ export function BillingClient({
             </div>
 
             <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-foreground">
+              <span className="text-2xl font-bold text-foreground font-display">
                 {activePlan.name} Plan
               </span>
               <span className="text-sm text-muted-foreground">
@@ -363,7 +363,7 @@ export function BillingClient({
             <div className="flex items-center justify-between gap-2">
               <h2
                 id="usage-info-heading"
-                className="text-sm font-semibold uppercase tracking-wide text-muted-foreground"
+                className="text-sm font-semibold uppercase tracking-[0.14em] font-mono text-accent-text"
               >
                 Usage Information
               </h2>
@@ -430,7 +430,7 @@ export function BillingClient({
           <div className="space-y-3">
             <h2
               id="manage-sub-heading"
-              className="text-sm font-semibold uppercase tracking-wide text-muted-foreground"
+              className="text-sm font-semibold uppercase tracking-[0.14em] font-mono text-accent-text"
             >
               Manage Subscription
             </h2>
@@ -494,7 +494,7 @@ export function BillingClient({
         <div className="flex flex-col gap-1">
           <h2
             id="available-plans-heading"
-            className="text-lg font-bold tracking-tight text-foreground"
+            className="text-lg font-bold tracking-tight text-foreground font-display"
           >
             Available Plans
           </h2>
@@ -504,7 +504,7 @@ export function BillingClient({
         </div>
 
         <div className="grid gap-5 lg:grid-cols-3">
-          {PLAN_ORDER.map((planId) => {
+          {PLAN_ORDER.map((planId, i) => {
             const plan = SUBSCRIPTION_PLANS[planId];
             const Icon = PLAN_ICONS[planId];
             const isCurrent = subscription.plan === planId;
@@ -513,8 +513,9 @@ export function BillingClient({
             return (
               <div
                 key={plan.id}
+                style={{ animationDelay: `${i * 60}ms` }}
                 className={cn(
-                  "relative flex h-full flex-col rounded-2xl border bg-card p-6 transition-shadow",
+                  "relative flex h-full flex-col rounded-2xl border bg-card p-6 animate-rise hover-card",
                   isHighlighted
                     ? "border-accent-border ring-1 ring-accent-border"
                     : "border-border"
@@ -531,7 +532,7 @@ export function BillingClient({
                     <span className="flex size-9 items-center justify-center rounded-xl border border-accent-border bg-accent-soft text-accent-text">
                       <Icon className="size-4" aria-hidden={true} />
                     </span>
-                    <h3 className="text-lg font-bold text-foreground">
+                    <h3 className="text-lg font-bold text-foreground font-display">
                       {plan.name}
                     </h3>
                   </div>
@@ -543,7 +544,7 @@ export function BillingClient({
                 </div>
 
                 <p className="mt-4 flex items-baseline gap-1.5">
-                  <span className="text-3xl font-extrabold tracking-tight text-foreground">
+                  <span className="text-3xl font-extrabold tracking-tight text-foreground font-display">
                     {plan.priceDisplay}
                   </span>
                   <span className="text-sm text-muted-foreground">
@@ -638,7 +639,7 @@ export function BillingClient({
             <Receipt className="size-4 text-muted-foreground" />
             <h2
               id="billing-history-heading"
-              className="text-sm font-semibold uppercase tracking-wide text-muted-foreground"
+              className="text-sm font-semibold uppercase tracking-[0.14em] font-mono text-accent-text"
             >
               Billing History
             </h2>
@@ -648,11 +649,11 @@ export function BillingClient({
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-border text-muted-foreground">
-                  <th className="pb-2 font-medium">Date</th>
-                  <th className="pb-2 font-medium">Plan</th>
-                  <th className="pb-2 font-medium">Amount</th>
-                  <th className="pb-2 font-medium">Status</th>
-                  <th className="pb-2 text-right font-medium">Invoice</th>
+                  <th className="pb-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em]">Date</th>
+                  <th className="pb-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em]">Plan</th>
+                  <th className="pb-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em]">Amount</th>
+                  <th className="pb-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em]">Status</th>
+                  <th className="pb-2 text-right font-mono text-[11px] font-semibold uppercase tracking-[0.14em]">Invoice</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">

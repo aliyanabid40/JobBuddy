@@ -10,7 +10,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Briefcase,
-  Sparkles,
   AlertCircle,
   CheckCircle2,
   XCircle,
@@ -123,17 +122,28 @@ export function ApplicationsBoardClient({
   // ── Supabase Realtime Subscription ─────────────────────────────────────────
   useEffect(() => {
     const supabase = createClient();
+    let lastFingerprint = "";
 
     const fetchAll = async () => {
+      // Don't churn state in a hidden tab; Realtime keeps us live on return.
+      if (document.visibilityState !== "visible") return;
+
       const { data } = await supabase
         .from("job_applications")
         .select("*")
         .order("created_at", { ascending: false });
 
-      if (data) {
-        setApplications(data as ApplicationItem[]);
-        setLastUpdatedTime("just now");
-      }
+      if (!data) return;
+
+      const next = data as ApplicationItem[];
+      // Only re-render when a row was actually added, removed, or changed.
+      const fingerprint = next
+        .map((a) => `${a.id}:${a.updated_at}:${a.status}`)
+        .join("|");
+      if (fingerprint === lastFingerprint) return;
+      lastFingerprint = fingerprint;
+      setApplications(next);
+      setLastUpdatedTime("just now");
     };
 
     const channel = supabase
@@ -426,17 +436,17 @@ export function ApplicationsBoardClient({
         <button
           type="button"
           onClick={() => setTab("in_progress")}
-          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${activeTab === "in_progress"
+          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer press ${activeTab === "in_progress"
             ? "border-accent-border bg-accent-soft ring-1 ring-accent"
             : "border-border bg-card hover:bg-muted/40"
             }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-accent-text uppercase tracking-wider">
+            <span className="font-mono text-xs font-semibold text-accent-text uppercase tracking-[0.14em]">
               In progress
             </span>
             <div className="p-2 rounded-xl bg-accent-soft text-accent-text">
-              <Sparkles className="w-4 h-4" />
+              <Clock className="w-4 h-4" strokeWidth={1.5} />
             </div>
           </div>
           <p className="mt-2 text-2xl font-bold text-foreground tabular-nums">
@@ -449,17 +459,17 @@ export function ApplicationsBoardClient({
         <button
           type="button"
           onClick={() => setTab("missing_info")}
-          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${activeTab === "missing_info"
-            ? "border-amber-500/50 bg-amber-500/10 ring-1 ring-amber-500"
+          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer press ${activeTab === "missing_info"
+            ? "border-warning-border bg-warning-soft ring-1 ring-warning-border"
             : "border-border bg-card hover:bg-muted/40"
             }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+            <span className="font-mono text-xs font-semibold text-warning uppercase tracking-[0.14em]">
               Needs info
             </span>
-            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
-              <AlertCircle className="w-4 h-4" />
+            <div className="p-2 rounded-xl bg-warning-soft text-warning">
+              <AlertCircle className="w-4 h-4" strokeWidth={1.5} />
             </div>
           </div>
           <p className="mt-2 text-2xl font-bold text-foreground tabular-nums">
@@ -472,17 +482,17 @@ export function ApplicationsBoardClient({
         <button
           type="button"
           onClick={() => setTab("submitted")}
-          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer ${activeTab === "submitted"
-            ? "border-lime-500/50 bg-lime-500/10 ring-1 ring-lime-500"
+          className={`p-5 rounded-2xl border text-left transition-all cursor-pointer press ${activeTab === "submitted"
+            ? "border-success-border bg-success-soft ring-1 ring-success-border"
             : "border-border bg-card hover:bg-muted/40"
             }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-lime-600 dark:text-lime-400 uppercase tracking-wider">
+            <span className="font-mono text-xs font-semibold text-success uppercase tracking-[0.14em]">
               Submitted
             </span>
-            <div className="p-2 rounded-xl bg-lime-500/10 text-lime-600 dark:text-lime-400">
-              <CheckCircle2 className="w-4 h-4" />
+            <div className="p-2 rounded-xl bg-success-soft text-success">
+              <CheckCircle2 className="w-4 h-4" strokeWidth={1.5} />
             </div>
           </div>
           <p className="mt-2 text-2xl font-bold text-foreground tabular-nums">
@@ -495,13 +505,13 @@ export function ApplicationsBoardClient({
         <button
           type="button"
           onClick={() => setTab("failed")}
-          className={`col-span-2 md:col-span-1 p-5 rounded-2xl border text-left transition-all cursor-pointer ${activeTab === "failed"
+          className={`col-span-2 md:col-span-1 p-5 rounded-2xl border text-left transition-all cursor-pointer press ${activeTab === "failed"
             ? "border-destructive/50 bg-destructive/10 ring-1 ring-destructive"
             : "border-border bg-card hover:bg-muted/40"
             }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-destructive uppercase tracking-wider">
+            <span className="font-mono text-xs font-semibold text-destructive uppercase tracking-[0.14em]">
               Failed
             </span>
             <div className="p-2 rounded-xl bg-destructive/10 text-destructive">
@@ -607,7 +617,7 @@ export function ApplicationsBoardClient({
                         className={`text-xs flex items-center gap-1.5 font-medium pt-0.5 ${isFailed
                           ? "text-destructive"
                           : isNeedsInfo
-                            ? "text-amber-600 dark:text-amber-400"
+                            ? "text-warning"
                             : "text-muted-foreground"
                           }`}
                       >
@@ -658,7 +668,7 @@ export function ApplicationsBoardClient({
                     <Button
                       size="sm"
                       onClick={() => setSelectedAppForMissing(app)}
-                      className="text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 rounded-xl"
+                      className="text-xs font-semibold bg-warning text-background hover:bg-warning/90 rounded-xl"
                     >
                       Fill missing info
                     </Button>

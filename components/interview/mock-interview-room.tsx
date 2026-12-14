@@ -242,14 +242,14 @@ export function MockInterviewRoom({
   if (showHistory) {
     return (
       <div className="max-w-4xl mx-auto p-6 space-y-6">
-        <div className="flex items-center justify-between pb-4 border-b">
+        <div className="flex items-center justify-between pb-4 border-b border-border">
           <div className="flex items-center gap-3">
             <Button variant="ghost" size="icon" onClick={() => setShowHistory(false)}>
               <ArrowLeft className="w-5 h-5" />
             </Button>
             <div>
-              <h2 className="text-xl font-bold text-neutral-900 dark:text-neutral-100">Past Interview Sessions</h2>
-              <p className="text-sm text-neutral-500">Review your past evaluations and feedback summaries</p>
+              <h2 className="text-xl font-bold text-foreground font-display">Past Interview Sessions</h2>
+              <p className="text-sm text-muted-foreground">Review your past evaluations and feedback summaries</p>
             </div>
           </div>
           <Button variant="outline" onClick={() => setShowHistory(false)}>
@@ -258,33 +258,33 @@ export function MockInterviewRoom({
         </div>
 
         {loadingHistory ? (
-          <div className="flex items-center justify-center py-16 text-neutral-500 gap-2">
+          <div className="flex items-center justify-center py-16 text-muted-foreground gap-2">
             <Loader2 className="w-5 h-5 animate-spin" /> Loading past sessions...
           </div>
         ) : historyList.length === 0 ? (
-          <div className="text-center py-16 text-neutral-500 space-y-2">
-            <History className="w-10 h-10 mx-auto text-neutral-400 stroke-1" />
+          <div className="text-center py-16 text-muted-foreground space-y-2">
+            <History className="w-10 h-10 mx-auto text-muted-foreground stroke-1" />
             <p className="font-medium">No past interview sessions found.</p>
-            <p className="text-sm text-neutral-400">Complete a mock interview to see your scores and feedback history here.</p>
+            <p className="text-sm text-muted-foreground">Complete a mock interview to see your scores and feedback history here.</p>
           </div>
         ) : (
           <div className="grid gap-4">
-            {historyList.map((hist) => (
-              <Card key={hist.id} className="p-4 flex items-center justify-between hover:border-lime-400 transition-colors">
+            {historyList.map((hist, i) => (
+              <Card key={hist.id} className="p-4 flex items-center justify-between hover-card animate-rise" style={{ animationDelay: `${i * 40}ms` }}>
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-neutral-900 dark:text-neutral-100">{hist.jobTitle}</span>
-                    <span className="text-xs text-neutral-400">at</span>
-                    <span className="text-sm font-medium text-neutral-600 dark:text-neutral-300">{hist.company}</span>
+                    <span className="font-semibold text-foreground">{hist.jobTitle}</span>
+                    <span className="text-xs text-muted-foreground">at</span>
+                    <span className="text-sm font-medium text-muted-foreground">{hist.company}</span>
                     <Badge variant={hist.status === "completed" ? "default" : "secondary"} className="text-xs">
                       {hist.status === "completed" ? "Completed" : "In Progress"}
                     </Badge>
                   </div>
-                  <p className="text-xs text-neutral-400">
+                  <p className="text-xs text-muted-foreground">
                     {new Date(hist.createdAt).toLocaleDateString()} • {hist.totalQuestions} Questions
                   </p>
                   {hist.feedbackSummary && (
-                    <p className="text-xs text-neutral-600 dark:text-neutral-300 line-clamp-1 italic">
+                    <p className="text-xs text-muted-foreground line-clamp-1 italic">
                       "{hist.feedbackSummary}"
                     </p>
                   )}
@@ -293,11 +293,11 @@ export function MockInterviewRoom({
                 <div className="flex items-center gap-4">
                   {hist.overallScore !== null && hist.overallScore !== undefined ? (
                     <div className="text-right">
-                      <div className="text-xl font-bold text-lime-600 dark:text-lime-400">{hist.overallScore}%</div>
-                      <div className="text-[10px] text-neutral-400 uppercase tracking-wider">Score</div>
+                      <div className="text-xl font-bold text-accent-text font-display">{hist.overallScore}%</div>
+                      <div className="font-mono text-[10px] text-muted-foreground uppercase tracking-[0.14em]">Score</div>
                     </div>
                   ) : (
-                    <span className="text-xs text-neutral-400">Ongoing</span>
+                    <span className="text-xs text-muted-foreground">Ongoing</span>
                   )}
                   <Button
                     variant="outline"
@@ -330,40 +330,40 @@ export function MockInterviewRoom({
         <div className="flex items-center justify-between">
           <Link
             href="/dashboard/applications"
-            className="inline-flex items-center gap-2 text-sm text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors"
+            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
           >
             <ArrowLeft className="w-4 h-4" /> Back to Application Status
           </Link>
-          <Button variant="ghost" size="sm" onClick={loadHistory} className="gap-2 text-neutral-600">
+          <Button variant="ghost" size="sm" onClick={loadHistory} className="gap-2 text-muted-foreground">
             <History className="w-4 h-4" /> Past Test Scores
           </Button>
         </div>
 
         {/* 2-Mode Switcher: AI Interview Prep (Chatbot) vs Strict Mock Test (Practice Exam) */}
-        <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-neutral-100 dark:bg-neutral-900 border">
+        <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-muted border border-border">
           <button
             type="button"
             onClick={() => setMode("chat")}
-            className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+            className={`flex items-center justify-center gap-2 py-2.5 px-2.5 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer press ${
               mode === "chat"
-                ? "bg-white dark:bg-neutral-800 text-neutral-950 dark:text-neutral-100 shadow-sm border border-lime-400/60"
-                : "text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
+                ? "bg-card text-foreground shadow-sm border border-accent-border"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <MessageSquare className="w-4 h-4 text-lime-600 dark:text-lime-400" />
-            <span>Interview Prep (AI Chatbot)</span>
+            <MessageSquare className="w-4 h-4 text-accent-text" strokeWidth={1.5} />
+            <span className="truncate">Interview Prep<span className="hidden sm:inline"> (AI Chatbot)</span></span>
           </button>
           <button
             type="button"
             onClick={() => setMode("test")}
-            className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+            className={`flex items-center justify-center gap-2 py-2.5 px-2.5 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer press ${
               mode === "test"
-                ? "bg-white dark:bg-neutral-800 text-neutral-950 dark:text-neutral-100 shadow-sm border border-lime-400/60"
-                : "text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
+                ? "bg-card text-foreground shadow-sm border border-accent-border"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <ClipboardCheck className="w-4 h-4 text-lime-600 dark:text-lime-400" />
-            <span>Mock Test Practice (Graded)</span>
+            <ClipboardCheck className="w-4 h-4 text-accent-text" strokeWidth={1.5} />
+            <span className="truncate">Mock Test<span className="hidden sm:inline"> Practice (Graded)</span></span>
           </button>
         </div>
 
@@ -373,13 +373,13 @@ export function MockInterviewRoom({
             defaultCompany={propCompany || customCompany}
           />
         ) : (
-        <Card className="border-lime-200 bg-white/70 dark:bg-neutral-900/70 backdrop-blur shadow-sm">
+        <Card className="border-border surface-card backdrop-blur shadow-sm animate-rise">
           <CardHeader className="text-center pb-4">
-            <div className="w-14 h-14 bg-lime-100 dark:bg-lime-950/60 text-lime-700 dark:text-lime-400 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-inner">
-              <Sparkles className="w-7 h-7" />
+            <div className="w-14 h-14 bg-accent-soft text-accent-text rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-inner">
+              <ClipboardCheck className="w-7 h-7" strokeWidth={1.5} />
             </div>
-            <CardTitle className="text-2xl font-bold tracking-tight">AI Mock Interview Room</CardTitle>
-            <CardDescription className="max-w-md mx-auto text-neutral-500 text-sm">
+            <CardTitle className="text-2xl font-bold tracking-tight font-display text-balance">AI Mock Interview Room</CardTitle>
+            <CardDescription className="max-w-md mx-auto text-muted-foreground text-sm text-pretty">
               Strict, zero-temperature AI grading tailored to your resume, job description, and match score gaps.
             </CardDescription>
           </CardHeader>
@@ -387,54 +387,54 @@ export function MockInterviewRoom({
           <CardContent className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <label className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">Target Role / Title</label>
+                <label className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accent-text">Target Role / Title</label>
                 <input
                   type="text"
                   value={customJobTitle}
                   onChange={(e) => setCustomJobTitle(e.target.value)}
                   placeholder="e.g. Senior Frontend Engineer"
-                  className="w-full px-3 py-2 text-sm border rounded-lg bg-neutral-50 dark:bg-neutral-950 focus:outline-none focus:ring-2 focus:ring-lime-500"
+                  className="w-full px-3 py-2 text-sm border rounded-lg bg-input-bg text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">Target Company</label>
+                <label className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accent-text">Target Company</label>
                 <input
                   type="text"
                   value={customCompany}
                   onChange={(e) => setCustomCompany(e.target.value)}
                   placeholder="e.g. Linear, Vercel, Supabase"
-                  className="w-full px-3 py-2 text-sm border rounded-lg bg-neutral-50 dark:bg-neutral-950 focus:outline-none focus:ring-2 focus:ring-lime-500"
+                  className="w-full px-3 py-2 text-sm border rounded-lg bg-input-bg text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
             </div>
 
-            <div className="bg-neutral-50 dark:bg-neutral-800/40 border rounded-xl p-4 space-y-3">
-              <div className="text-xs font-semibold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
+            <div className="bg-muted border border-border rounded-xl p-4 space-y-3">
+              <div className="font-mono text-[11px] font-semibold text-accent-text uppercase tracking-[0.14em]">
                 Interview Structure (5 Questions)
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                 <div className="p-2 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/40">
                   <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase block">2 Questions</span>
-                  <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">Technical Depth</span>
+                  <span className="text-xs font-medium text-foreground">Technical Depth</span>
                 </div>
                 <div className="p-2 rounded-lg bg-purple-50/70 dark:bg-purple-950/30 border border-purple-100 dark:border-purple-900/40">
                   <span className="text-[10px] font-bold text-purple-600 dark:text-purple-400 uppercase block">1 Question</span>
-                  <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">Behavioral (STAR)</span>
+                  <span className="text-xs font-medium text-foreground">Behavioral (STAR)</span>
                 </div>
                 <div className="p-2 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900/40">
                   <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase block">1 Question</span>
-                  <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">Incident / Crisis</span>
+                  <span className="text-xs font-medium text-foreground">Incident / Crisis</span>
                 </div>
                 <div className="p-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/40">
                   <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase block">1 Question</span>
-                  <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">Role & Mission Fit</span>
+                  <span className="text-xs font-medium text-foreground">Role & Mission Fit</span>
                 </div>
               </div>
             </div>
 
             {errorMessage && (
-              <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 rounded-lg text-sm flex items-center gap-2">
+              <div className="p-3 bg-error-soft border border-error-border text-error rounded-lg text-sm flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{errorMessage}</span>
               </div>
@@ -443,7 +443,7 @@ export function MockInterviewRoom({
             <Button
               onClick={handleStartSession}
               disabled={isStarting}
-              className="w-full bg-lime-500 hover:bg-lime-600 text-neutral-950 font-semibold py-6 text-base shadow-sm"
+              className="w-full bg-accent text-accent-foreground hover:bg-accent-hover font-semibold py-6 text-base shadow-sm press"
             >
               {isStarting ? (
                 <>
@@ -451,7 +451,7 @@ export function MockInterviewRoom({
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-5 h-5 mr-2" /> Start 5-Question Mock Interview
+                  <Sparkles className="w-5 h-5 mr-2" strokeWidth={1.5} /> Start 5-Question Mock Interview
                 </>
               )}
             </Button>
@@ -469,29 +469,29 @@ export function MockInterviewRoom({
 
   // Score badge color helper
   const getScoreColor = (score: number) => {
-    if (score >= 80) return "text-emerald-700 bg-emerald-50 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300";
-    if (score >= 60) return "text-amber-700 bg-amber-50 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300";
-    return "text-red-700 bg-red-50 border-red-200 dark:bg-red-950/40 dark:text-red-300";
+    if (score >= 80) return "text-success bg-success-soft border-success-border";
+    if (score >= 60) return "text-warning bg-warning-soft border-warning-border";
+    return "text-error bg-error-soft border-error-border";
   };
 
   return (
     <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
       {/* Session Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
         <div className="flex items-center gap-3">
           <Link
             href="/dashboard/applications"
-            className="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 transition-colors"
+            className="p-2 rounded-lg hover:bg-muted text-muted-foreground transition-colors"
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-bold text-neutral-900 dark:text-neutral-100">{session.jobTitle}</h1>
-              <span className="text-xs text-neutral-400">at</span>
-              <span className="text-sm font-semibold text-neutral-700 dark:text-neutral-300">{session.company}</span>
+              <h1 className="text-lg sm:text-xl font-bold text-foreground font-display">{session.jobTitle}</h1>
+              <span className="text-xs text-muted-foreground">at</span>
+              <span className="text-sm font-semibold text-muted-foreground">{session.company}</span>
             </div>
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-muted-foreground">
               {isSessionFinished ? "Session Completed" : "Strict Mock Interview Simulation"}
             </p>
           </div>
@@ -499,8 +499,8 @@ export function MockInterviewRoom({
 
         <div className="flex items-center gap-2">
           {isTimerRunning && (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-xs font-mono text-neutral-600 dark:text-neutral-300">
-              <Clock className="w-3.5 h-3.5 text-neutral-500" />
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted text-xs font-mono text-muted-foreground">
+              <Clock className="w-3.5 h-3.5 text-muted-foreground" />
               <span>{formatTimer(elapsedSeconds)}</span>
             </div>
           )}
@@ -517,7 +517,7 @@ export function MockInterviewRoom({
                 setSession(null);
               }
             }}
-            className="gap-1 text-xs text-neutral-500"
+            className="gap-1 text-xs text-muted-foreground"
           >
             <RotateCcw className="w-3.5 h-3.5" /> Exit
           </Button>
@@ -525,7 +525,7 @@ export function MockInterviewRoom({
       </div>
 
       {/* Question Stepper Indicator */}
-      <div className="grid grid-cols-5 gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
         {questions.map((q, idx) => {
           const isActive = idx === activeQuestionIdx;
           const isAnswered = q.isAnswered;
@@ -533,6 +533,7 @@ export function MockInterviewRoom({
             <button
               key={q.id || idx}
               type="button"
+              style={{ animationDelay: `${idx * 40}ms` }}
               onClick={() => {
                 setActiveQuestionIdx(idx);
                 setUserAnswer(q.userAnswer || "");
@@ -551,27 +552,27 @@ export function MockInterviewRoom({
                   setShowIdealAnswer(false);
                 }
               }}
-              className={`p-2.5 rounded-xl border text-left transition-all ${
+              className={`p-2.5 rounded-xl border text-left transition-all press animate-rise ${
                 isActive
-                  ? "border-lime-500 bg-lime-50/50 dark:bg-lime-950/20 ring-2 ring-lime-500/20"
+                  ? "border-accent bg-accent-soft ring-2 ring-accent/20"
                   : isAnswered
-                  ? "border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-900/50"
-                  : "border-neutral-100 dark:border-neutral-800 opacity-60 hover:opacity-100"
+                  ? "border-border bg-muted/50"
+                  : "border-border opacity-60 hover:opacity-100"
               }`}
             >
               <div className="flex items-center justify-between mb-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Q{idx + 1}</span>
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Q{idx + 1}</span>
                 {isAnswered ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
                 ) : (
-                  <span className="w-2 h-2 rounded-full bg-neutral-300 dark:bg-neutral-700" />
+                  <span className="w-2 h-2 rounded-full bg-border" />
                 )}
               </div>
               <div className="text-xs font-semibold truncate capitalize">
                 {q.category.replace("_", " ")}
               </div>
               {q.score !== null && q.score !== undefined && (
-                <div className="text-[11px] font-bold text-lime-600 dark:text-lime-400 mt-0.5">
+                <div className="text-[11px] font-bold text-accent-text mt-0.5">
                   {q.score}/100
                 </div>
               )}
@@ -582,20 +583,20 @@ export function MockInterviewRoom({
 
       {/* Overall Scorecard Banner (When Completed) */}
       {isSessionFinished && session.overallScore !== null && session.overallScore !== undefined && (
-        <Card className="border-lime-300 bg-gradient-to-br from-lime-50/80 to-emerald-50/30 dark:from-lime-950/30 dark:to-emerald-950/10 p-6 shadow-sm">
+        <Card className="border-accent-border bg-accent-soft p-6 shadow-sm">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
             <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-2xl bg-lime-500 text-neutral-950 font-black text-2xl flex items-center justify-center shadow-md">
+              <div className="w-16 h-16 rounded-2xl bg-accent text-accent-foreground font-black text-2xl flex items-center justify-center shadow-md font-display">
                 {session.overallScore}%
               </div>
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <h3 className="font-bold text-lg text-neutral-900 dark:text-neutral-100">Interview Evaluation Summary</h3>
-                  <Badge variant="outline" className="border-lime-400 text-lime-800 dark:text-lime-300 bg-lime-100/50">
+                  <h3 className="font-bold text-lg text-foreground font-display">Interview Evaluation Summary</h3>
+                  <Badge variant="outline" className="border-accent-border text-accent-text bg-accent-soft">
                     Strict Gemini Zero-Temp
                   </Badge>
                 </div>
-                <p className="text-sm text-neutral-600 dark:text-neutral-300 max-w-xl">
+                <p className="text-sm text-muted-foreground max-w-xl">
                   {session.feedbackSummary || "All 5 questions completed. Review each question's evaluation below."}
                 </p>
               </div>
@@ -611,7 +612,7 @@ export function MockInterviewRoom({
               </Button>
               <Button
                 onClick={() => setSession(null)}
-                className="bg-lime-500 hover:bg-lime-600 text-neutral-950 text-xs font-semibold"
+                className="bg-accent text-accent-foreground hover:bg-accent-hover text-xs font-semibold press"
               >
                 Practice Another
               </Button>
@@ -622,7 +623,7 @@ export function MockInterviewRoom({
 
       {/* Active Question Card */}
       {currentQ && (
-        <Card className="border-neutral-200 dark:border-neutral-800 shadow-sm">
+        <Card className="border-border shadow-sm">
           <CardHeader className="space-y-2 pb-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -634,7 +635,7 @@ export function MockInterviewRoom({
                 >
                   {CATEGORY_LABELS[currentQ.category]?.label || currentQ.category}
                 </Badge>
-                <span className="text-xs text-neutral-400">
+                <span className="text-xs text-muted-foreground">
                   Question {activeQuestionIdx + 1} of {session.totalQuestions}
                 </span>
               </div>
@@ -649,7 +650,7 @@ export function MockInterviewRoom({
               )}
             </div>
 
-            <h2 className="text-lg sm:text-xl font-bold text-neutral-900 dark:text-neutral-100 leading-snug">
+            <h2 className="text-lg sm:text-xl font-bold text-foreground leading-snug font-display">
               {currentQ.question}
             </h2>
           </CardHeader>
@@ -658,10 +659,10 @@ export function MockInterviewRoom({
             {/* Candidate Answer Textarea */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+                <label className="text-xs font-semibold text-muted-foreground">
                   Your Answer:
                 </label>
-                <span className="text-[11px] text-neutral-400 font-mono">
+                <span className="text-[11px] text-muted-foreground font-mono">
                   {userAnswer.trim().split(/\s+/).filter(Boolean).length} words
                 </span>
               </div>
@@ -672,12 +673,12 @@ export function MockInterviewRoom({
                 onChange={(e) => setUserAnswer(e.target.value)}
                 disabled={Boolean(currentQ.isAnswered && !currentEval)}
                 placeholder="Type your structured answer here. Be specific about technologies, concrete examples, architectural choices, and measurable results..."
-                className="w-full text-sm leading-relaxed p-3.5 rounded-xl border bg-white dark:bg-neutral-900 focus:ring-2 focus:ring-lime-500 font-sans"
+                className="w-full text-sm leading-relaxed p-3.5 rounded-xl border bg-input-bg focus:ring-2 focus:ring-ring font-sans"
               />
             </div>
 
             {errorMessage && (
-              <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 rounded-lg text-xs flex items-center gap-2">
+              <div className="p-3 bg-error-soft border border-error-border text-error rounded-lg text-xs flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{errorMessage}</span>
               </div>
@@ -697,7 +698,7 @@ export function MockInterviewRoom({
                     setUserAnswer(prevQ.userAnswer || "");
                   }
                 }}
-                className="text-xs text-neutral-500"
+                className="text-xs text-muted-foreground"
               >
                 Previous Question
               </Button>
@@ -707,7 +708,7 @@ export function MockInterviewRoom({
                   <Button
                     onClick={handleSubmitAnswer}
                     disabled={isSubmitting || userAnswer.trim().length < 5}
-                    className="bg-lime-500 hover:bg-lime-600 text-neutral-950 font-semibold text-xs px-4 py-2 gap-1.5 shadow-sm"
+                    className="bg-accent text-accent-foreground hover:bg-accent-hover font-semibold text-xs px-4 py-2 gap-1.5 shadow-sm press"
                   >
                     {isSubmitting ? (
                       <>
@@ -736,11 +737,11 @@ export function MockInterviewRoom({
 
             {/* AI Evaluation Box (Revealed after submission) */}
             {(currentEval || (currentQ.isAnswered && currentQ.feedback)) && (
-              <div className="mt-6 border-t pt-5 space-y-4">
+              <div className="mt-6 border-t border-border pt-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-lime-600 dark:text-lime-400" />
-                    <h3 className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
+                    <Award className="w-4 h-4 text-accent-text" strokeWidth={1.5} />
+                    <h3 className="text-sm font-bold text-foreground font-display">
                       Strict AI Evaluation Feedback
                     </h3>
                   </div>
@@ -754,29 +755,29 @@ export function MockInterviewRoom({
                   </span>
                 </div>
 
-                <div className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-900/60 border text-sm text-neutral-700 dark:text-neutral-300 leading-relaxed">
+                <div className="p-4 rounded-xl bg-muted border border-border text-sm text-foreground leading-relaxed">
                   {currentEval?.feedback ?? currentQ.feedback}
                 </div>
 
                 {/* Strengths & Gaps (if returned by eval) */}
                 {currentEval?.strengths && currentEval.strengths.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="p-3 rounded-lg bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/40">
-                      <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 block mb-1">
+                    <div className="p-3 rounded-lg bg-success-soft border border-success-border">
+                      <span className="text-xs font-bold text-success block mb-1">
                         Key Strengths:
                       </span>
-                      <ul className="text-xs text-neutral-600 dark:text-neutral-300 space-y-1 list-disc list-inside">
+                      <ul className="text-xs text-muted-foreground space-y-1 list-disc list-inside">
                         {currentEval.strengths.map((str, i) => (
                           <li key={i}>{str}</li>
                         ))}
                       </ul>
                     </div>
 
-                    <div className="p-3 rounded-lg bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40">
-                      <span className="text-xs font-bold text-amber-800 dark:text-amber-300 block mb-1">
+                    <div className="p-3 rounded-lg bg-warning-soft border border-warning-border">
+                      <span className="text-xs font-bold text-warning block mb-1">
                         Areas to Improve:
                       </span>
-                      <ul className="text-xs text-neutral-600 dark:text-neutral-300 space-y-1 list-disc list-inside">
+                      <ul className="text-xs text-muted-foreground space-y-1 list-disc list-inside">
                         {currentEval.gaps.map((gap, i) => (
                           <li key={i}>{gap}</li>
                         ))}
@@ -786,37 +787,37 @@ export function MockInterviewRoom({
                 )}
 
                 {/* Expandable Ideal Model Answer */}
-                <div className="border rounded-xl overflow-hidden bg-white dark:bg-neutral-950">
+                <div className="border border-border rounded-xl overflow-hidden bg-card">
                   <button
                     type="button"
                     onClick={() => setShowIdealAnswer(!showIdealAnswer)}
-                    className="w-full px-4 py-3 bg-neutral-50 dark:bg-neutral-900 flex items-center justify-between text-left hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                    className="w-full px-4 py-3 bg-muted flex items-center justify-between text-left hover:bg-muted/70 transition-colors"
                   >
                     <div className="flex items-center gap-2">
-                      <Lock className="w-3.5 h-3.5 text-lime-600 dark:text-lime-400" />
-                      <span className="text-xs font-bold text-neutral-900 dark:text-neutral-100">
+                      <Lock className="w-3.5 h-3.5 text-accent-text" />
+                      <span className="text-xs font-bold text-foreground">
                         View Ideal Model Answer & Key Points
                       </span>
                     </div>
                     {showIdealAnswer ? (
-                      <ChevronDown className="w-4 h-4 text-neutral-500" />
+                      <ChevronDown className="w-4 h-4 text-muted-foreground" />
                     ) : (
-                      <ChevronRight className="w-4 h-4 text-neutral-500" />
+                      <ChevronRight className="w-4 h-4 text-muted-foreground" />
                     )}
                   </button>
 
                   {showIdealAnswer && (
-                    <div className="p-4 space-y-3 border-t">
-                      <div className="text-xs text-neutral-700 dark:text-neutral-300 leading-relaxed italic bg-lime-50/40 dark:bg-lime-950/20 p-3 rounded-lg border border-lime-200/50">
+                    <div className="p-4 space-y-3 border-t border-border">
+                      <div className="text-xs text-foreground leading-relaxed italic bg-accent-soft p-3 rounded-lg border border-accent-border">
                         "{currentEval?.idealAnswer || currentQ.idealAnswer}"
                       </div>
 
                       {currentQ.keyPointsToCover && currentQ.keyPointsToCover.length > 0 && (
                         <div className="space-y-1">
-                          <span className="text-xs font-semibold text-neutral-500 block">
+                          <span className="text-xs font-semibold text-muted-foreground block">
                             Key Points Covered by Top Candidates:
                           </span>
-                          <ul className="text-xs text-neutral-600 dark:text-neutral-400 space-y-1 list-disc list-inside">
+                          <ul className="text-xs text-muted-foreground space-y-1 list-disc list-inside">
                             {currentQ.keyPointsToCover.map((pt, i) => (
                               <li key={i}>{pt}</li>
                             ))}

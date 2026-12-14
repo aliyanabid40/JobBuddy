@@ -6,7 +6,7 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { analyzeAndSaveResumeAts } from "@/lib/ai/ats-scorer";
+import { analyzeAndSaveResumeAts, getResumeInsights } from "@/lib/ai/ats-scorer";
 import { checkUserRateLimit } from "@/lib/rate-limit";
 
 export async function GET() {
@@ -40,6 +40,8 @@ export async function GET() {
       .eq("resume_id", latestResume.id)
       .maybeSingle();
 
+    const insights = await getResumeInsights(latestResume.id, user.id);
+
     if (!atsRow) {
       // If resume was uploaded recently (< 60s) and parsed, background Inngest may still be analyzing
       const ageMs = Date.now() - new Date(latestResume.created_at).getTime();
@@ -50,6 +52,7 @@ export async function GET() {
         resumeId: latestResume.id,
         analyzing,
         score: null,
+        insights,
       });
     }
 
@@ -64,6 +67,7 @@ export async function GET() {
         tips: atsRow.tips ?? [],
         analyzedAt: atsRow.created_at,
       },
+      insights,
     });
   } catch (err) {
     console.error("[api/resume/ats GET] error:", err);

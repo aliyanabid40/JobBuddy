@@ -20,44 +20,37 @@ export function Hero({ isSignedIn }: HeroProps) {
   ];
 
   return (
-    <section className="relative isolate overflow-hidden bg-[#0a0a0b]">
-      {/* Backdrop: fine grid + noise + lime radial glow (hero is always dark) */}
-      <div aria-hidden="true" className="landing-grid pointer-events-none absolute inset-0 opacity-60" />
-      <div aria-hidden="true" className="landing-noise pointer-events-none absolute inset-0 opacity-[0.04]" />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-[-14rem] h-[38rem] w-[38rem] -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(168,245,16,0.30),transparent)] blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-[rgba(168,245,16,0.45)] to-transparent"
-      />
+    <section className="relative isolate overflow-hidden border-b border-border bg-background">
+      {/* Backdrop: fine grid + noise. Theme-aware (light-first). */}
+      <div aria-hidden="true" className="landing-grid pointer-events-none absolute inset-0 opacity-70" />
+      <div aria-hidden="true" className="landing-noise pointer-events-none absolute inset-0 opacity-[0.03]" />
 
       <Container className="relative py-20 sm:py-24 lg:py-32">
         <div className="grid items-center gap-14 lg:grid-cols-[1.05fr_1fr] lg:gap-16">
           {/* Copy */}
           <div className="flex flex-col items-start gap-6">
             <span
-              className="landing-enter inline-flex items-center gap-2 rounded-full border border-[rgba(168,245,16,0.28)] bg-[rgba(168,245,16,0.10)] px-3.5 py-1.5 text-xs font-semibold text-[#c4f55a]"
+              className="landing-enter inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accent-text"
               style={{ animationDelay: "0ms" }}
             >
-              <Sparkles className="size-3.5" aria-hidden="true" />
+              <span aria-hidden="true" className="relative flex size-1.5">
+                <span className="landing-chip-pulse absolute inline-flex size-full rounded-full bg-accent" />
+                <span className="relative inline-flex size-1.5 rounded-full bg-accent" />
+              </span>
               AI-powered job applications
             </span>
 
             <h1
-              className="landing-enter text-pretty text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-5xl lg:text-6xl"
+              className="landing-enter text-balance font-display text-4xl font-semibold leading-[1.04] tracking-tight text-foreground sm:text-5xl lg:text-6xl"
               style={{ animationDelay: "70ms" }}
             >
               Land your next role with an{" "}
-              <span className="bg-gradient-to-r from-[#b7ff2a] to-[#7ccb0f] bg-clip-text text-transparent">
-                AI agent
-              </span>{" "}
-              that applies for you
+              <span className="whitespace-nowrap">AI agent</span> that applies
+              for you
             </h1>
 
             <p
-              className="landing-enter max-w-xl text-pretty text-base leading-relaxed text-neutral-300 sm:text-lg"
+              className="landing-enter max-w-xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg"
               style={{ animationDelay: "140ms" }}
             >
               Job Agent reads your resume, finds matching jobs, and fills and
@@ -78,7 +71,7 @@ export function Hero({ isSignedIn }: HeroProps) {
               </Link>
               <a
                 href="#how-it-works"
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-6 text-sm font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(168,245,16,0.6)]"
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-6 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
               >
                 <PlayCircle className="size-4" aria-hidden="true" />
                 See how it works
@@ -91,8 +84,8 @@ export function Hero({ isSignedIn }: HeroProps) {
               style={{ animationDelay: "280ms" }}
             >
               {trustItems.map((item) => (
-                <li key={item.label} className="flex items-center gap-2 text-sm text-neutral-400">
-                  <item.icon className="size-4 text-[#a8f510]" aria-hidden="true" />
+                <li key={item.label} className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <item.icon className="size-4 text-accent-text" aria-hidden="true" />
                   {item.label}
                 </li>
               ))}
@@ -101,9 +94,7 @@ export function Hero({ isSignedIn }: HeroProps) {
 
           {/* Product preview */}
           <div className="landing-enter w-full" style={{ animationDelay: "220ms" }}>
-            <div className="landing-float">
-              <ProductPreview />
-            </div>
+            <ProductPreview />
           </div>
         </div>
       </Container>

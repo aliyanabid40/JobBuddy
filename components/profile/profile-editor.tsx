@@ -672,7 +672,7 @@ export function ProfileEditor({
             size="sm"
             onClick={handleSyncActiveResume}
             disabled={isSyncingResume}
-            className="bg-lime-500 hover:bg-lime-600 text-neutral-950 text-xs font-semibold gap-1.5 shadow-xs"
+            className="bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-semibold gap-1.5 shadow-xs"
           >
             {isSyncingResume ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -811,7 +811,7 @@ export function ProfileEditor({
                   <TabsTrigger
                     key={tab.value}
                     value={tab.value}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 flex-none text-muted-foreground hover:text-foreground hover:bg-muted/80 data-active:bg-lime-400/20 data-active:text-lime-950 dark:data-active:text-lime-200 data-active:font-semibold data-active:border data-active:border-lime-500/50 data-[selected]:bg-lime-400/20 data-[selected]:text-lime-950 dark:data-[selected]:text-lime-200 data-[selected]:font-semibold data-[selected]:border data-[selected]:border-lime-500/50 focus-visible:outline-none focus-visible:ring-0 transition-all cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 flex-none text-muted-foreground hover:text-foreground hover:bg-muted/80 data-active:bg-accent-soft data-active:text-accent-text data-active:font-semibold data-active:border data-active:border-accent-border data-[selected]:bg-accent-soft data-[selected]:text-accent-text data-[selected]:font-semibold data-[selected]:border data-[selected]:border-accent-border focus-visible:outline-none focus-visible:ring-0 transition-all cursor-pointer"
                   >
                     <HugeiconsIcon icon={tab.icon} size={14} className="shrink-0" />
                     <span>{tab.label}</span>
@@ -828,9 +828,9 @@ export function ProfileEditor({
               })}
               <TabsTrigger
                 value="saved_answers"
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 flex-none text-muted-foreground hover:text-foreground hover:bg-muted/80 data-active:bg-lime-400/20 data-active:text-lime-950 dark:data-active:text-lime-200 data-active:font-semibold data-active:border data-active:border-lime-500/50 data-[selected]:bg-lime-400/20 data-[selected]:text-lime-950 dark:data-[selected]:text-lime-200 data-[selected]:font-semibold data-[selected]:border data-[selected]:border-lime-500/50 focus-visible:outline-none focus-visible:ring-0 transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 flex-none text-muted-foreground hover:text-foreground hover:bg-muted/80 data-active:bg-accent-soft data-active:text-accent-text data-active:font-semibold data-active:border data-active:border-accent-border data-[selected]:bg-accent-soft data-[selected]:text-accent-text data-[selected]:font-semibold data-[selected]:border data-[selected]:border-accent-border focus-visible:outline-none focus-visible:ring-0 transition-all cursor-pointer"
               >
-                <BookmarkCheck className="w-3.5 h-3.5 text-lime-600 dark:text-lime-400 shrink-0" />
+                <BookmarkCheck className="w-3.5 h-3.5 text-accent-text shrink-0" />
                 <span>Saved Answers</span>
               </TabsTrigger>
             </TabsList>

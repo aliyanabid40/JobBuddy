@@ -109,6 +109,9 @@ export type JobsResult =
       lastFetched: string | null;
       jobCount: number;
       fallbackMessage?: string;
+      /** Set when the search was driven by a specific resume's detected role. */
+      matchRole?: string;
+      matchSkills?: string[];
     }
   | {
       ok: false;

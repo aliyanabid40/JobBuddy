@@ -148,22 +148,22 @@ export function InterviewChatCoach({
 
   if (!started) {
     return (
-      <Card className="border-lime-200 bg-white/80 dark:bg-neutral-900/70 p-6 space-y-6 shadow-sm">
+      <Card className="surface-card animate-rise p-6 space-y-6 shadow-sm">
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-lime-100 dark:bg-lime-950/60 text-lime-700 dark:text-lime-400 flex items-center justify-center mx-auto">
-            <Bot className="w-6 h-6" />
+          <div className="w-12 h-12 rounded-2xl bg-accent-soft text-accent-text flex items-center justify-center mx-auto">
+            <Bot className="w-6 h-6" strokeWidth={1.5} />
           </div>
-          <h2 className="text-xl font-bold text-neutral-900 dark:text-neutral-100">
+          <h2 className="text-xl font-bold text-foreground font-display text-balance">
             Conversational AI Interview Prep
           </h2>
-          <p className="text-sm text-neutral-500 max-w-md mx-auto">
+          <p className="text-sm text-muted-foreground max-w-md mx-auto text-pretty">
             Practice a live back-and-forth interview with an AI Hiring Manager. Get real follow-up questions, coach hints, and optional voice input.
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+            <label className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accent-text">
               Target Role
             </label>
             <input
@@ -171,11 +171,11 @@ export function InterviewChatCoach({
               value={jobTitle}
               onChange={(e) => setJobTitle(e.target.value)}
               placeholder="e.g. Senior Frontend Engineer"
-              className="w-full px-3 py-2 text-sm border rounded-lg bg-neutral-50 dark:bg-neutral-950 focus:outline-none focus:ring-2 focus:ring-lime-500"
+              className="w-full px-3 py-2 text-sm border rounded-lg bg-input-bg text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+            <label className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accent-text">
               Company
             </label>
             <input
@@ -183,16 +183,16 @@ export function InterviewChatCoach({
               value={company}
               onChange={(e) => setCompany(e.target.value)}
               placeholder="e.g. Linear, Vercel"
-              className="w-full px-3 py-2 text-sm border rounded-lg bg-neutral-50 dark:bg-neutral-950 focus:outline-none focus:ring-2 focus:ring-lime-500"
+              className="w-full px-3 py-2 text-sm border rounded-lg bg-input-bg text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>
         </div>
 
         <Button
           onClick={handleStartChat}
-          className="w-full bg-lime-500 hover:bg-lime-600 text-neutral-950 font-semibold py-5 text-sm shadow-xs"
+          className="w-full bg-accent text-accent-foreground hover:bg-accent-hover font-semibold py-5 text-sm press"
         >
-          <Sparkles className="w-4 h-4 mr-2" />
+          <Sparkles className="w-4 h-4 mr-2" strokeWidth={1.5} />
           Start Live Interview Chat
         </Button>
       </Card>
@@ -200,18 +200,18 @@ export function InterviewChatCoach({
   }
 
   return (
-    <Card className="border-neutral-200 dark:border-neutral-800 flex flex-col h-[620px] overflow-hidden shadow-sm">
+    <Card className="border-border flex flex-col h-[620px] max-h-[calc(100dvh-7rem)] overflow-hidden shadow-sm">
       {/* Chat Header */}
-      <div className="px-4 py-3 border-b bg-neutral-50/70 dark:bg-neutral-900/70 flex items-center justify-between">
+      <div className="px-4 py-3 border-b border-border bg-muted flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-full bg-lime-500/20 text-lime-700 dark:text-lime-400 flex items-center justify-center">
-            <Bot className="w-4 h-4" />
+          <div className="w-8 h-8 rounded-full bg-accent-soft text-accent-text flex items-center justify-center">
+            <Bot className="w-4 h-4" strokeWidth={1.5} />
           </div>
           <div>
-            <div className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
+            <div className="text-sm font-bold text-foreground">
               AI Interviewer — {jobTitle}
             </div>
-            <div className="text-[11px] text-neutral-500">
+            <div className="text-[11px] text-muted-foreground">
               {company} • Live Conversational Prep
             </div>
           </div>
@@ -225,28 +225,28 @@ export function InterviewChatCoach({
             setMessages([]);
             setError(null);
           }}
-          className="text-xs text-neutral-500 gap-1"
+          className="text-xs text-muted-foreground gap-1"
         >
           <RotateCcw className="w-3.5 h-3.5" /> Reset
         </Button>
       </div>
 
       {/* Chat Thread */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-white dark:bg-neutral-950">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-background">
         {messages.map((msg) => (
           <div
             key={msg.id}
-            className={`flex items-start gap-2.5 ${
+            className={`flex items-start gap-2.5 animate-fade-in ${
               msg.role === "user" ? "flex-row-reverse" : ""
             }`}
           >
             <div
               className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
                 msg.role === "user"
-                  ? "bg-lime-500 text-neutral-950"
+                  ? "bg-accent text-accent-foreground"
                   : msg.isHint
-                  ? "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
-                  : "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+                  ? "bg-warning-soft text-warning"
+                  : "bg-muted text-muted-foreground"
               }`}
             >
               {msg.role === "user" ? (
@@ -261,16 +261,16 @@ export function InterviewChatCoach({
             <div
               className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
                 msg.role === "user"
-                  ? "bg-lime-500/15 border border-lime-500/30 text-neutral-900 dark:text-neutral-100"
+                  ? "bg-accent-soft border border-accent-border text-foreground"
                   : msg.isHint
-                  ? "bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-neutral-800 dark:text-neutral-200"
-                  : "bg-neutral-100 dark:bg-neutral-900 text-neutral-800 dark:text-neutral-200"
+                  ? "bg-warning-soft border border-warning-border text-foreground"
+                  : "bg-muted text-foreground"
               }`}
             >
               {msg.isHint && (
                 <Badge
                   variant="outline"
-                  className="mb-1.5 text-[10px] border-amber-300 text-amber-700 dark:text-amber-300"
+                  className="mb-1.5 text-[10px] border-warning-border text-warning"
                 >
                   Coach Hint
                 </Badge>
@@ -281,14 +281,14 @@ export function InterviewChatCoach({
         ))}
 
         {isLoading && (
-          <div className="flex items-center gap-2 text-xs text-neutral-500">
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-lime-600" />
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-accent-text" />
             <span>AI Interviewer is thinking...</span>
           </div>
         )}
 
         {error && (
-          <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 text-xs text-red-600">
+          <div className="p-2.5 rounded-lg bg-error-soft border border-error-border text-xs text-error">
             {error}
           </div>
         )}
@@ -297,7 +297,7 @@ export function InterviewChatCoach({
       </div>
 
       {/* Input Area */}
-      <div className="p-3 border-t bg-neutral-50/50 dark:bg-neutral-900/50 space-y-2">
+      <div className="p-3 border-t border-border bg-muted space-y-2">
         <div className="flex items-center justify-between">
           <Button
             type="button"
@@ -305,11 +305,11 @@ export function InterviewChatCoach({
             size="sm"
             onClick={handleRequestHint}
             disabled={isLoading || messages.length === 0}
-            className="text-xs h-7 gap-1 border-amber-300/70 text-amber-700 hover:bg-amber-50 dark:text-amber-300"
+            className="text-xs h-7 gap-1 border-warning-border text-warning hover:bg-warning-soft"
           >
             <Lightbulb className="w-3 h-3" /> Ask Coach for Hint
           </Button>
-          <span className="text-[11px] text-neutral-400">
+          <span className="text-[11px] text-muted-foreground">
             Press Enter to send • Shift+Enter for new line
           </span>
         </div>
@@ -337,14 +337,14 @@ export function InterviewChatCoach({
               }
             }}
             placeholder="Type or speak your answer..."
-            className="flex-1 resize-none text-sm bg-white dark:bg-neutral-950"
+            className="flex-1 resize-none text-sm bg-background"
           />
 
           <Button
             type="button"
             onClick={handleSend}
             disabled={isLoading || !input.trim()}
-            className="bg-lime-500 hover:bg-lime-600 text-neutral-950 font-semibold h-10 px-4 shrink-0"
+            className="bg-accent text-accent-foreground hover:bg-accent-hover font-semibold h-10 px-4 shrink-0 press"
           >
             <Send className="w-4 h-4" />
           </Button>

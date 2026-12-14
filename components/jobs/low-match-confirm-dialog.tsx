@@ -39,7 +39,7 @@ export function LowMatchConfirmDialog({
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent className="max-w-md rounded-2xl">
         <AlertDialogHeader className="space-y-2">
-          <div className="flex items-center gap-2 text-amber-500 font-bold text-sm">
+          <div className="flex items-center gap-2 text-warning font-bold text-sm">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>Low Match Warning ({score}%)</span>
           </div>
@@ -59,7 +59,7 @@ export function LowMatchConfirmDialog({
             onClick={onConfirm}
             className="w-full sm:w-auto text-xs font-semibold rounded-xl bg-accent text-accent-foreground hover:bg-accent-hover flex items-center justify-center gap-1.5"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <Sparkles className="w-3.5 h-3.5" strokeWidth={1.5} />
             <span>Apply Anyway</span>
           </AlertDialogAction>
         </AlertDialogFooter>

@@ -4,6 +4,7 @@ import React, { useState, useTransition, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import type { Job, Platform } from "@/lib/jobs/types";
+import type { DetailedCompleteness } from "@/lib/profile/completeness";
 import { fetchJobsForUser, refreshJobCache } from "@/features/jobs/actions";
 import { WelcomeBanner } from "./welcome-banner";
 import { PlatformSelector } from "./platform-selector";
@@ -14,7 +15,7 @@ import {
   JobsErrorState,
 } from "./jobs-skeleton";
 import { JobsSidebar } from "./jobs-sidebar";
-import { Search, ArrowUpDown, Info, Briefcase, Bookmark, CheckSquare, X, Sparkles, Filter, SlidersHorizontal } from "lucide-react";
+import { Search, ArrowUpDown, Info, Briefcase, Bookmark, CheckSquare, X, Target, Clock, Filter, SlidersHorizontal } from "lucide-react";
 import { filterJobsWithFallback } from "@/lib/jobs/query-parser";
 import { sortJobsByMatchScore } from "@/lib/jobs/sort-jobs";
 import { createClient } from "@/lib/supabase/client";
@@ -27,7 +28,11 @@ interface JobsDashboardClientProps {
   initialLastFetchedAt: string | null;
   initialFromCache: boolean;
   userName: string;
-  completenessScore: number;
+  completeness: DetailedCompleteness;
+  /** Detected role from the resume this search was launched from (if any). */
+  matchRole?: string | null;
+  /** Top skills detected from that resume. */
+  matchSkills?: string[];
 }
 
 const ALL_PLATFORMS: Platform[] = [
@@ -42,7 +47,7 @@ type ViewTab = "all" | "applied" | "in_progress" | "saved";
 const TABS: { id: ViewTab; label: string; icon: React.ReactNode }[] = [
   { id: "all", label: "All Jobs", icon: <Briefcase className="w-3.5 h-3.5" /> },
   { id: "applied", label: "Applied", icon: <CheckSquare className="w-3.5 h-3.5" /> },
-  { id: "in_progress", label: "In Progress", icon: <Sparkles className="w-3.5 h-3.5 text-accent" /> },
+  { id: "in_progress", label: "In Progress", icon: <Clock className="w-3.5 h-3.5 text-accent" strokeWidth={1.5} /> },
   { id: "saved", label: "Saved", icon: <Bookmark className="w-3.5 h-3.5" /> },
 ];
 
@@ -51,7 +56,9 @@ export function JobsDashboardClient({
   initialLastFetchedAt,
   initialFromCache,
   userName,
-  completenessScore,
+  completeness,
+  matchRole = null,
+  matchSkills = [],
 }: JobsDashboardClientProps) {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -86,8 +93,12 @@ export function JobsDashboardClient({
   const [matchError, setMatchError] = useState<string | null>(null);
   const scoredAttemptRef = React.useRef<Set<string>>(new Set());
 
-  // Main Tavily online search input
+  // Main Tavily online search input (live value the user is typing).
   const [searchQuery, setSearchQuery] = useState("");
+  // The query that has actually been submitted (Enter / Search button). Only this
+  // one drives filtering so the "No jobs match" empty state never flashes while
+  // the user is still typing or before the search has run.
+  const [activeQuery, setActiveQuery] = useState("");
 
   // Unique company key so the effect only re-runs when the company set changes
   // (never on the logo state updates it itself writes back).
@@ -313,7 +324,7 @@ export function JobsDashboardClient({
         const searchTerm =
           queryOverride !== undefined
             ? queryOverride
-            : searchQuery.trim() || undefined;
+            : activeQuery.trim() || undefined;
 
         const result = await refreshJobCache({
           platforms: selectedPlatforms,
@@ -335,6 +346,17 @@ export function JobsDashboardClient({
     });
   }
 
+  // Commit the typed query (Enter / Search button) and run the online search.
+  // Filtering is only driven by the committed query, so nothing filters — and no
+  // "No jobs match" state appears — until the search is actually submitted.
+  function commitSearch() {
+    const query = searchQuery.trim();
+    setActiveQuery(query);
+    if (query.length > 0) {
+      handleRefreshJobs(query);
+    }
+  }
+
   // Save toggle — update local state immediately for snappy UI
   function handleSaveToggled(jobId: string, saved_status: boolean) {
     setJobs((prev) =>
@@ -352,8 +374,8 @@ export function JobsDashboardClient({
       workable: 0,
       wellfound: 0,
     };
-    const relevantJobs = searchQuery.trim()
-      ? filterJobsWithFallback(jobs, searchQuery).matchedJobs
+    const relevantJobs = activeQuery.trim()
+      ? filterJobsWithFallback(jobs, activeQuery).matchedJobs
       : jobs;
 
     for (const job of relevantJobs) {
@@ -362,17 +384,22 @@ export function JobsDashboardClient({
       }
     }
     return counts;
-  }, [jobs, searchQuery]);
+  }, [jobs, activeQuery]);
 
   // Saved jobs count (always from full jobs list)
   const savedJobsCount = useMemo(() => {
     return jobs.filter((j) => Boolean(j.saved_status ?? j.is_saved)).length;
   }, [jobs]);
 
-  // Applied jobs count
+  // Applied jobs count — must mirror the Applied tab filter below so the
+  // badge number always matches the rows actually shown.
   const appliedJobsCount = useMemo(() => {
-    return jobs.filter((j) => j.applied_status === "applied").length;
-  }, [jobs]);
+    return jobs.filter(
+      (j) =>
+        j.applied_status === "applied" ||
+        applicationsMap[j.id]?.status === "submitted"
+    ).length;
+  }, [jobs, applicationsMap]);
 
   // Filter pipeline: Tab filter -> Platform filter -> Online search query -> Strict mode (60%+)
   const { filteredJobs, activeFallbackNotice, hiddenCount } = useMemo(() => {
@@ -412,8 +439,8 @@ export function JobsDashboardClient({
 
     // 3. Online query filter if applied
     let noticeMessage: string | null = null;
-    if (searchQuery.trim()) {
-      const result = filterJobsWithFallback(platformJobs, searchQuery);
+    if (activeQuery.trim()) {
+      const result = filterJobsWithFallback(platformJobs, activeQuery);
       platformJobs = result.matchedJobs;
       noticeMessage = result.isFallback ? result.fallbackMessage ?? null : null;
     }
@@ -437,7 +464,7 @@ export function JobsDashboardClient({
   }, [
     jobs,
     selectedPlatforms,
-    searchQuery,
+    activeQuery,
     activeTab,
     strictMode,
     applicationsMap,
@@ -452,8 +479,8 @@ export function JobsDashboardClient({
     all: {
       title: "No jobs found",
       subtitle:
-        searchQuery
-          ? `No jobs match "${searchQuery}". Try adjusting search.`
+        activeQuery
+          ? `No jobs match "${activeQuery}". Try adjusting search.`
           : "No jobs yet. Refresh to fetch new matches.",
     },
     applied: {
@@ -477,10 +504,33 @@ export function JobsDashboardClient({
         userName={userName}
         lastFetchedAt={lastFetchedAt}
         fromCache={fromCache}
-        onRefresh={handleRefreshJobs}
+        onRefresh={() => handleRefreshJobs()}
         isRefreshing={isRefreshing || loading}
         totalJobs={jobs.length}
       />
+
+      {/* ── 1b. Resume match context (when launched from a resume) ── */}
+      {matchRole && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-2xl border border-accent-border bg-accent-soft px-4 py-3">
+          <Target className="w-4 h-4 text-accent-text shrink-0" strokeWidth={1.5} />
+          <span className="text-xs font-semibold text-foreground">
+            Matching jobs for your resume &mdash; detected role:
+          </span>
+          <span className="text-xs font-bold text-accent-text">{matchRole}</span>
+          {matchSkills.length > 0 && (
+            <span className="flex flex-wrap items-center gap-1.5 min-w-0">
+              {matchSkills.slice(0, 6).map((skill) => (
+                <span
+                  key={skill}
+                  className="inline-flex items-center rounded-full border border-border bg-card px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+                >
+                  {skill}
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* ── 2. Main Layout: Two Column (Content + Right Sidebar) ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -546,12 +596,16 @@ export function JobsDashboardClient({
               placeholder="Search by role (e.g. ML Engineer) or company... Press Enter to fetch"
               value={searchQuery}
               onChange={(e) => {
-                setSearchQuery(e.target.value);
+                const value = e.target.value;
+                setSearchQuery(value);
                 if (fallbackNotice) setFallbackNotice(null);
+                // Clearing the box immediately restores the unfiltered list.
+                if (!value.trim()) setActiveQuery("");
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && searchQuery.trim().length > 0) {
-                  handleRefreshJobs(searchQuery.trim());
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitSearch();
                 }
               }}
               className="w-full bg-input-bg border border-input shadow-2xs rounded-xl pl-9 pr-24 py-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-ring focus:ring-1 focus:ring-ring/30 transition-all"
@@ -559,7 +613,7 @@ export function JobsDashboardClient({
             {searchQuery.trim().length > 0 && (
               <button
                 type="button"
-                onClick={() => handleRefreshJobs(searchQuery.trim())}
+                onClick={commitSearch}
                 disabled={isRefreshing}
                 className="absolute right-2 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-accent text-accent-foreground hover:bg-accent-hover transition-all cursor-pointer disabled:opacity-50"
               >
@@ -614,7 +668,7 @@ export function JobsDashboardClient({
           {/* Location fallback notice banner — only meaningful while an active
               search query is present (a location was parsed from it). Without
               a query the fallback notice from a previous refresh is stale. */}
-          {searchQuery.trim() && (activeFallbackNotice || fallbackNotice) && (
+          {activeQuery.trim() && (activeFallbackNotice || fallbackNotice) && (
             <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-warning-soft border border-warning-border text-xs text-warning shadow-2xs">
               <Info className="w-4 h-4 text-warning flex-shrink-0" />
               <span>{activeFallbackNotice || fallbackNotice}</span>
@@ -683,13 +737,14 @@ export function JobsDashboardClient({
                   </div>
                 ) : (
                   <JobsEmptyState
-                    searchQuery={searchQuery.trim()}
+                    searchQuery={activeQuery.trim()}
                     onSearchOnline={() =>
-                      handleRefreshJobs(searchQuery.trim())
+                      handleRefreshJobs(activeQuery.trim())
                     }
                     onResetFilters={() => {
                       setSelectedPlatforms(ALL_PLATFORMS);
                       setSearchQuery("");
+                      setActiveQuery("");
                       setFallbackNotice(null);
                     }}
                   />
@@ -737,7 +792,7 @@ export function JobsDashboardClient({
         <div className="lg:col-span-4 xl:col-span-4">
           <div className="sticky top-6">
             <JobsSidebar
-              completenessScore={completenessScore}
+              completeness={completeness}
               lastFetchedAt={lastFetchedAt}
               savedJobsCount={savedJobsCount}
               totalJobsCount={jobs.length}

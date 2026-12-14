@@ -22,7 +22,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   GripVertical,
   Calendar,
-  Sparkles,
+  FilePlus2,
   Plus,
   MessageSquare,
 } from "lucide-react";
@@ -500,7 +500,7 @@ export function TrackerBoard({
         <DialogContent className="sm:max-w-md rounded-2xl">
           <DialogHeader>
             <DialogTitle className="text-base font-bold flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-accent-text" />
+              <FilePlus2 className="w-4 h-4 text-accent-text" strokeWidth={1.5} />
               <span>Add Manual Application</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">

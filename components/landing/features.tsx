@@ -50,7 +50,7 @@ export function Features() {
         description="The agent opens the real job page, fills the form, and submits — while you keep the final say."
       />
 
-      <div className="mt-12 grid gap-4 sm:gap-5 lg:grid-cols-3">
+      <div className="landing-reveal mt-12 grid gap-4 sm:gap-5 lg:grid-cols-3">
         <FeatureCard
           icon={Bot}
           title="One-click AI apply"

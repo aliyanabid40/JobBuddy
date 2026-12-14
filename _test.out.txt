@@ -1,0 +1,936 @@
+﻿▶ LangGraph AI Apply Agent initialization & contract
+  ✔ exports createAiApplyGraph, aiApplyGraph, startAiApply, and resumeAiApply (4.5563ms)
+  ✔ AiApplyState schema defines all required Part 1 channels (0.5361ms)
+  ✔ Graph registers all 7 target architecture nodes (0.4616ms)
+✔ LangGraph AI Apply Agent initialization & contract (9.2354ms)
+✔ tests\billing_and_plans.test.mjs (546.8518ms)
+(node:20104) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/inngest/events.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Option 1 — Human-in-the-loop CAPTCHA Pause & Resume
+  ✔ defines CaptchaResolvedEvent and optional resumeSessionId on ApplicationDetectEventSchema (15.7208ms)
+  ✔ browser.ts keeps Browserbase session RUNNING on CAPTCHA when keepSessionOpenOnCaptcha is true (3.3696ms)
+  ✔ functions.ts pauses during detect and fill, waits 10m, and resumes or refunds (3.004ms)
+  ✔ captcha-resume API route validates auth/state and sends the v2 human-done event (1.1806ms)
+  ✔ ApplyDialog renders Watch live and Resume button when paused on CAPTCHA (1.1569ms)
+  ✔ resume route refuses to re-emit when the original Browserbase session has ended (3.1401ms)
+  ✔ resume browser flow reuses the original session without navigating the page (1.803ms)
+✔ Option 1 — Human-in-the-loop CAPTCHA Pause & Resume (33.6694ms)
+▶ Human gate pause behavior
+  ✔ treats both CAPTCHA and login walls as human-resolvable gates (0.5274ms)
+  ✔ keeps the session through a pause longer than the active deadline and resumes with it (92.445ms)
+  ✔ releases a retained session only after the human wait expires (2.9974ms)
+✔ Human gate pause behavior (97.2853ms)
+(node:11072) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/captchaSolver.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Browserbase solver monitor recognizes documented started and finished events (2.4527ms)
+✔ solver wait continues only after the challenge is no longer visible (2.0664ms)
+✔ an uncleared challenge reaches the bounded human-fallback result (0.5054ms)
+✔ a reported solver failure immediately falls back to human completion (0.5479ms)
+(node:15356) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/interview/types.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Feature 5: Free Mock Interview limit is set to 3 (1.8634ms)
+✔ Feature 5 Sanitization: hides ideal answer until question is answered (2.2163ms)
+✔ Feature 5 Categories: adheres to strict 4-category taxonomy (0.5677ms)
+✔ Feature 5 Scoring: 5 question session computes valid overall average score (0.3827ms)
+(node:14708) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/inngest/runGuards.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Hotfix 1a: Hard deadline per function run + forced hang
+  ✔ configures 15min hard deadlines with 14min browser action caps (3.0165ms)
+  ✔ forced hang fails at deadline with status=failed, failure_reason=timeout, one refund, zero RUNNING sessions (82.4461ms)
+  ✔ wires hard deadlines and session persistence inside detectApplicationFields & submitJobApplication (2.3482ms)
+✔ Hotfix 1a: Hard deadline per function run + forced hang (93.3269ms)
+▶ Hotfix 1b: Browser step retries max 1 unless pure connection error
+  ✔ allows max 1 Inngest retry on non-connection transient errors (e.g. AutomationTimeoutError) (3.3273ms)
+  ✔ allows full retries for pure connection/transport errors (8.3599ms)
+✔ Hotfix 1b: Browser step retries max 1 unless pure connection error (12.3542ms)
+▶ Hotfix 1c: Watch live stale session handling & new tab behavior
+  ✔ session route only considers status === RUNNING as live and fetches debug URL at click time (1.1715ms)
+  ✔ BrowserbaseSessionActions opens liveUrl in new tab when running, or shows Session ended + Session Replay (0.7691ms)
+✔ Hotfix 1c: Watch live stale session handling & new tab behavior (2.7092ms)
+▶ Hotfix 1d: UI attempt, elapsed time, 90s warning, sub-step, and failure_reason
+  ✔ formats attempt label, elapsed duration, 90s threshold, and failure_reason cleanly (2.5732ms)
+  ✔ ApplyDialog & ApplicationDetailsDrawer wire attempt, elapsed, 90s notice, and failure_reason (2.2522ms)
+✔ Hotfix 1d: UI attempt, elapsed time, 90s warning, sub-step, and failure_reason (5.285ms)
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=upload.download_resume duration_ms=0 result=ok at=2026-12-08T19:26:45.928Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=upload.set_input_files duration_ms=1 result=ok at=2026-12-08T19:26:45.932Z
+(node:17916) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/form-filler.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ 2a: fillApplicationForm skips duplicate dismissCookieBanner via cookieAlreadyHandled (4.9073ms)
+✔ 2b: blocker checks use lightweight probePageBlockerHtml instead of full outerHTML (37.1406ms)
+✔ 2c: session.browser.close timeout is at least 8000ms (3.009ms)
+✔ 2d: uploadResume handles XPath selectors safely and verifies custom dropzones (5833.9844ms)
+(node:2716) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/dismissCookieBanner.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.present duration_ms=0 result=ok at=2026-12-08T19:26:46.227Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.accept duration_ms=2 result=ok at=2026-12-08T19:26:46.230Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.accept duration_ms=1 result=ok at=2026-12-08T19:26:46.231Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.still_blocking duration_ms=0 result=ok at=2026-12-08T19:26:46.231Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.reject duration_ms=1 result=ok at=2026-12-08T19:26:46.232Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_role.reject duration_ms=1 result=ok at=2026-12-08T19:26:46.234Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.wait_gone.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.234Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.remove_overlays duration_ms=0 result=ok at=2026-12-08T19:26:46.236Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.page_interactive duration_ms=1 result=ok at=2026-12-08T19:26:46.237Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.present duration_ms=0 result=ok at=2026-12-08T19:26:46.241Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.accept duration_ms=1 result=ok at=2026-12-08T19:26:46.242Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.accept duration_ms=0 result=ok at=2026-12-08T19:26:46.242Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.still_blocking duration_ms=1 result=ok at=2026-12-08T19:26:46.243Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.243Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_role.reject duration_ms=1 result=ok at=2026-12-08T19:26:46.245Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.wait_gone.reject duration_ms=2 result=ok at=2026-12-08T19:26:46.247Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.remove_overlays duration_ms=0 result=ok at=2026-12-08T19:26:46.248Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.page_interactive duration_ms=0 result=ok at=2026-12-08T19:26:46.249Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.present duration_ms=0 result=ok at=2026-12-08T19:26:46.250Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.present duration_ms=0 result=ok at=2026-12-08T19:26:46.251Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.accept duration_ms=1 result=ok at=2026-12-08T19:26:46.252Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.accept duration_ms=0 result=ok at=2026-12-08T19:26:46.252Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.still_blocking duration_ms=0 result=ok at=2026-12-08T19:26:46.252Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.253Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_role.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.253Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.wait_gone.reject duration_ms=600 result=ok at=2026-12-08T19:26:46.853Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.remove_overlays duration_ms=0 result=ok at=2026-12-08T19:26:46.853Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.page_interactive duration_ms=0 result=ok at=2026-12-08T19:26:46.854Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.present duration_ms=0 result=ok at=2026-12-08T19:26:46.857Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.accept duration_ms=0 result=ok at=2026-12-08T19:26:46.857Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.accept duration_ms=0 result=ok at=2026-12-08T19:26:46.857Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.still_blocking duration_ms=1 result=ok at=2026-12-08T19:26:46.858Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.858Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_role.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.859Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.859Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.wait_gone.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.859Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.remove_overlays duration_ms=0 result=ok at=2026-12-08T19:26:46.861Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.page_interactive duration_ms=0 result=ok at=2026-12-08T19:26:46.861Z
+[automation-timing] start run_id=unknown attempt=0 session_id=none label=cookie.reject.act timeout_ms=40 at=2026-12-08T19:26:46.864Z
+✔ 3a: banner + dim overlay dismissed deterministically under 10s (15.476ms)
+✔ 3b: iframe banner (child frame in page.frames) dismissed under 10s (9.2166ms)
+✔ 3c: late banner dismissed on fresh observation and never in per-field loop (606.1218ms)
+✔ 3d: shadow-DOM banner dismissed via label/shadow walker under 10s (6.1301ms)
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.reject.act duration_ms=72 result=error(AutomationTimeoutError: Automation step "cookie.reject.act" timed out after 40ms.) at=2026-12-08T19:26:46.936Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.present duration_ms=3 result=ok at=2026-12-08T19:26:46.943Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.accept duration_ms=0 result=ok at=2026-12-08T19:26:46.943Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.accept duration_ms=0 result=ok at=2026-12-08T19:26:46.943Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.still_blocking duration_ms=0 result=ok at=2026-12-08T19:26:46.944Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.944Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_role.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.944Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.reject duration_ms=1 result=ok at=2026-12-08T19:26:46.945Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.still_blocking duration_ms=0 result=ok at=2026-12-08T19:26:46.945Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.dismiss duration_ms=1 result=ok at=2026-12-08T19:26:46.946Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_role.dismiss duration_ms=0 result=ok at=2026-12-08T19:26:46.946Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.dismiss duration_ms=0 result=ok at=2026-12-08T19:26:46.946Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.remove_overlays duration_ms=0 result=ok at=2026-12-08T19:26:46.947Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.page_interactive duration_ms=0 result=ok at=2026-12-08T19:26:46.947Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.present duration_ms=0 result=ok at=2026-12-08T19:26:46.947Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.accept duration_ms=0 result=ok at=2026-12-08T19:26:46.947Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.accept duration_ms=0 result=ok at=2026-12-08T19:26:46.947Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.still_blocking duration_ms=0 result=ok at=2026-12-08T19:26:46.948Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.948Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_role.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.949Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.reject duration_ms=0 result=ok at=2026-12-08T19:26:46.949Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.still_blocking duration_ms=0 result=ok at=2026-12-08T19:26:46.950Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.dismiss duration_ms=0 result=ok at=2026-12-08T19:26:46.950Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_role.dismiss duration_ms=0 result=ok at=2026-12-08T19:26:46.951Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.dismiss duration_ms=0 result=ok at=2026-12-08T19:26:46.951Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.remove_overlays duration_ms=0 result=ok at=2026-12-08T19:26:46.951Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.page_interactive duration_ms=0 result=ok at=2026-12-08T19:26:46.951Z
+✔ 3e: timeAutomationCall cancels underlying action via AbortSignal on timeout (76.655ms)
+✔ 3f: un-dismissable overlay continues if interactive, else throws overlay_blocked + screenshot (12.9425ms)
+✔ 3g: serializePageAction prevents concurrent actions on the same page (193.4255ms)
+▶ Hotfix 4a — retry passes existingSessionId as sessionId
+  ✔ loadSubmitContext selects filled_fields and browserbase_session_id (2.2717ms)
+  ✔ retrySessionId is null on attempt 0, existingSessionId on attempt > 0 (0.8531ms)
+  ✔ fillApplicationForm call passes retrySessionId (0.7721ms)
+  ✔ verifiedFieldKeys built from filledFields where value is true (1.4112ms)
+  ✔ onFieldFilled callback persists localFilledFields to DB (1.2518ms)
+✔ Hotfix 4a — retry passes existingSessionId as sessionId (13.6174ms)
+▶ Hotfix 4b — fillAndSubmitForm skips verified fields
+  ✔ fillAndSubmitForm accepts verifiedFieldKeys param (3.1764ms)
+  ✔ fillAndSubmitForm accepts onFieldFilled callback (0.6248ms)
+  ✔ loop skips fields whose key is in verifiedFieldKeys (0.464ms)
+  ✔ skipped field emits a log entry with strategy='skipped_verified' (0.3816ms)
+  ✔ onFieldFilled is called after upload (file fields) (0.582ms)
+  ✔ onFieldFilled is called after fillSingleField (non-file fields) (0.3985ms)
+✔ Hotfix 4b — fillAndSubmitForm skips verified fields (9.8285ms)
+▶ Hotfix 4c — sweepOrphanedSessions registered
+  ✔ sweepOrphanedSessions is exported (0.6534ms)
+  ✔ sweepOrphanedSessions is temporarily disabled in the functions array (0.7543ms)
+  ✔ sweeper uses a cron trigger (10.9446ms)
+✔ Hotfix 4c — sweepOrphanedSessions registered (14.5233ms)
+▶ Hotfix 4d — sweeper targets correct statuses and cutoff
+  ✔ sweeper filters by terminal statuses (0.6018ms)
+  ✔ sweeper checks browserbase_session_id IS NOT NULL (0.4246ms)
+  ✔ sweeper checks updated_at < cutoff (0.4322ms)
+  ✔ sweeper clears browserbase_session_id after release (0.4381ms)
+✔ Hotfix 4d — sweeper targets correct statuses and cutoff (3.9877ms)
+▶ Hotfix 4e — fillApplicationForm finally always releases session
+  ✔ finally block calls cleanupSession when keepSessionOpen is false or there is an error (1.0044ms)
+  ✔ fillApplicationForm passes verifiedFieldKeys to fillAndSubmitForm (0.7821ms)
+  ✔ fillApplicationForm passes onFieldFilled to fillAndSubmitForm (1.1888ms)
+✔ Hotfix 4e — fillApplicationForm finally always releases session (5.2305ms)
+(node:7172) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/pageClassifier.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Hotfix 5B — Page Classifier
+  ✔ classifies a page with 3+ application fields as apply_form (8.9085ms)
+  ✔ classifies a Lever company board with multiple jobs as job_list (1.8978ms)
+  ✔ classifies a single job detail page (even with top+bottom Apply buttons for same job) as job_detail (0.7932ms)
+  ✔ classifies a password-gated page or login copy as login_wall (0.5471ms)
+  ✔ classifies visible CAPTCHA widget or challenge text as captcha (0.4318ms)
+  ✔ classifies 404 or closed job text as closed_or_404 (0.4447ms)
+  ✔ classifies off-platform redirect without a form as external_redirect (0.4416ms)
+  ✔ WrongPageListingError carries job_list class and evidence (1.5503ms)
+  ✔ prepareApplicationPage classifies after dismissCookieBanner and refuses to scan/click on job_list (3.1663ms)
+✔ Hotfix 5B — Page Classifier (23.061ms)
+(node:10036) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/jobListingResolver.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Hotfix 5C — Job Listing Resolver & Mismatch Guard
+  ✔ matches exact normalized title cleanly (30.9799ms)
+  ✔ uses location to break ties between identical titles (1.455ms)
+  ✔ matches fuzzy title when there is one clear winner (0.7582ms)
+  ✔ returns none when no match exists or stored title is 'this role' (never guesses) (1.4433ms)
+  ✔ detects job_mismatch when detail page heading contradicts stored title (1.3017ms)
+  ✔ WrongPageListingError and JobMismatchError classify cleanly and are non-retriable (14.9852ms)
+  ✔ prepareApplicationPage resolves matched listing via goto and checks job_mismatch on detail (1.6017ms)
+✔ Hotfix 5C — Job Listing Resolver & Mismatch Guard (61.7608ms)
+(node:16404) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/resolveApplyUrl.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Hotfix 5D — URL Normalization Per ATS
+  ✔ strips tracking params (ref, utm_*, source) while preserving needed params (17.6676ms)
+  ✔ unwraps aggregator redirect URLs without network calls (7.8856ms)
+  ✔ normalizes Lever posting URLs to /apply and does NOT append /apply to board roots (70.3597ms)
+  ✔ normalizes Workable URLs to /j/{id}/apply/ (0.9359ms)
+  ✔ normalizes Greenhouse boards, embedded iframes, and gh_jid (0.8761ms)
+  ✔ normalizes Ashby, SmartRecruiters, and Workday URLs (1.1693ms)
+  ✔ falls back cleanly for unknown ATS hosts while stripping tracking params (0.7002ms)
+✔ Hotfix 5D — URL Normalization Per ATS (104.0295ms)
+(node:5292) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/findApplicationForm.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.scan_page duration_ms=1 result=ok at=2026-12-08T19:26:48.496Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.present duration_ms=0 result=ok at=2026-12-08T19:26:48.499Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.accept duration_ms=0 result=ok at=2026-12-08T19:26:48.500Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.accept duration_ms=1 result=ok at=2026-12-08T19:26:48.501Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.wait_gone.accept duration_ms=600 result=ok at=2026-12-08T19:26:49.101Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.remove_overlays duration_ms=1 result=ok at=2026-12-08T19:26:49.102Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.page_interactive duration_ms=0 result=ok at=2026-12-08T19:26:49.102Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.dismiss_cookies duration_ms=605 result=ok at=2026-12-08T19:26:49.103Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.remove_overlays duration_ms=0 result=ok at=2026-12-08T19:26:49.104Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.remove_dark_overlays duration_ms=2 result=ok at=2026-12-08T19:26:49.105Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.scan_page duration_ms=0 result=ok at=2026-12-08T19:26:49.116Z
+[automation-timing] start run_id=unknown attempt=0 session_id=none label=form-frame.goto timeout_ms=30000 at=2026-12-08T19:26:49.119Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=form-frame.goto duration_ms=1 result=ok at=2026-12-08T19:26:49.120Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.present duration_ms=0 result=ok at=2026-12-08T19:26:49.126Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_known.accept duration_ms=1 result=ok at=2026-12-08T19:26:49.127Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.click_label.accept duration_ms=0 result=ok at=2026-12-08T19:26:49.127Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.wait_gone.accept duration_ms=600 result=ok at=2026-12-08T19:26:49.727Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.remove_overlays duration_ms=0 result=ok at=2026-12-08T19:26:49.729Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.page_interactive duration_ms=0 result=ok at=2026-12-08T19:26:49.729Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.dismiss_cookies duration_ms=604 result=ok at=2026-12-08T19:26:49.730Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=cookie.remove_overlays duration_ms=0 result=ok at=2026-12-08T19:26:49.730Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.remove_dark_overlays duration_ms=0 result=ok at=2026-12-08T19:26:49.730Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.scan_page duration_ms=611 result=ok at=2026-12-08T19:26:49.730Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.custom_options duration_ms=1 result=ok at=2026-12-08T19:26:49.731Z
+[automation-timing] start run_id=unknown attempt=0 session_id=none label=form-frame.goto timeout_ms=30000 at=2026-12-08T19:26:49.733Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.scan_page duration_ms=1 result=ok at=2026-12-08T19:26:49.734Z
+▶ Hotfix 5E — Opening the Apply Flow Robustly
+  ✔ (a & b) job_list with 3 APPLY buttons matches exact job or returns none/ambiguous without clicking (5.3112ms)
+  ✔ (c) detail page whose Apply opens a NEW TAB switches to the new tab via context 'page' event (615.8924ms)
+  ✔ (d-1) finds form revealed in-place (modal or inline reveal) after clicking Apply (10.9164ms)
+  ✔ (d-2) finds form inside an iframe (612.8783ms)
+  ✔ (d-3) field_not_found includes class, URL, frameCount, inputsSeen, and screenshot (4.8472ms)
+  ✔ (e) Lever /apply URL normalization and tracking param stripping (11.7546ms)
+  ✔ (f) title mismatch -> job_mismatch & functions.ts backfills empty / 'this role' job_title from H1/title (2.4248ms)
+✔ Hotfix 5E — Opening the Apply Flow Robustly (1268.5813ms)
+(node:13840) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/jobs/sort-jobs.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ job list match-score ordering
+  ✔ ranks by the displayed AI score and falls back to the cached score (8.1985ms)
+  ✔ preserves input order for tied scores without mutating the source list (0.6437ms)
+✔ job list match-score ordering (12.1701ms)
+(node:9432) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/logo/resolveLogo.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Logo pipeline - hashing & image introspection
+  ✔ hashBuffer is a stable sha256 hex digest (7.6385ms)
+  ✔ readImageInfo reads PNG dimensions and format (13.7311ms)
+  ✔ readImageInfo reads SVG viewBox / width+height (1.2287ms)
+  ✔ readImageInfo returns null for non-image bytes (0.7522ms)
+  ✔ analyzePng flags a single flat-color image (placeholder shape) (16.8803ms)
+  ✔ analyzePng flags a fully transparent image (11.3612ms)
+  ✔ analyzePng accepts a multi-color image (a real logo) (6.9052ms)
+  ✔ exposes a 64px minimum logo dimension (0.3576ms)
+✔ Logo pipeline - hashing & image introspection (64.389ms)
+▶ Logo pipeline - domain slug guessing
+  ✔ strips the numeric variant: 'Devsinc 17' -> devsinc + devsinc17 (2.4992ms)
+  ✔ strips legal/descriptor suffixes: 'Smart Working Solutions' (0.8801ms)
+  ✔ removes company suffixes like Inc / Ltd / Technologies (0.5796ms)
+  ✔ returns [] for unusable names (0.5891ms)
+✔ Logo pipeline - domain slug guessing (5.7123ms)
+▶ Logo pipeline - extract logo urls from website html
+  ✔ collects icons, og:image and the header logo (absolute) (4.5151ms)
+  ✔ prefers apple-touch-icon first and ignores non-logo images (0.7393ms)
+  ✔ skips data: uris and dedupes (0.6876ms)
+✔ Logo pipeline - extract logo urls from website html (7.5606ms)
+▶ Letter avatar - deterministic fallback
+  ✔ hashCompanyName is deterministic and order-sensitive (0.5019ms)
+  ✔ getLetterAvatarStyles is stable per company (0.5722ms)
+  ✔ never uses emerald or teal hues (0.4006ms)
+  ✔ getAvatarLetter uses the first alphanumeric char, uppercase (0.4085ms)
+✔ Letter avatar - deterministic fallback (2.5859ms)
+▶ Cleaner - text sanitization
+  ✔ strips markdown headers, bold, links and html (1.0053ms)
+  ✔ returns '' when only punctuation remains (0.3972ms)
+✔ Cleaner - text sanitization (2.1318ms)
+▶ Cleaner - skill list detection (location leak fix)
+  ✔ identifies known technology tokens (1.154ms)
+  ✔ treats comma separated tech lists as skills, not locations (0.7204ms)
+  ✔ keeps real places as locations (0.2782ms)
+  ✔ cleanLocation drops skill lists and duplicated work modes (2.3321ms)
+✔ Cleaner - skill list detection (location leak fix) (5.0819ms)
+▶ Cleaner - title, salary and skill chips
+  ✔ hides a title that is just the company name (1.1689ms)
+  ✔ falls back to the first clean description sentence (0.618ms)
+  ✔ keeps a real distinct role title (0.301ms)
+  ✔ strips board suffixes from titles (0.255ms)
+  ✔ rejects placeholder salaries (0.3685ms)
+  ✔ dedupes and drops generic skill chips (0.4792ms)
+✔ Cleaner - title, salary and skill chips (3.8566ms)
+(node:15284) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/adapters/index.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Part 10a: Workable (Pavago Job) URL & Flow Verification
+  ✔ detects Workable platform correctly (5.8039ms)
+  ✔ resolves application URL to the canonical /apply path (1.5698ms)
+  ✔ determines deterministic form URL for Workable (0.6786ms)
+✔ Part 10a: Workable (Pavago Job) URL & Flow Verification (11.9387ms)
+▶ Part 10b: Greenhouse Platform Verification
+  ✔ detects Greenhouse platform correctly (0.8718ms)
+  ✔ identifies inline form (deterministicFormUrl returns null for inline forms) (8.6008ms)
+✔ Part 10b: Greenhouse Platform Verification (10.8425ms)
+▶ Part 10c: Lever Platform Verification
+  ✔ detects Lever platform correctly (0.4803ms)
+  ✔ resolves /apply route for Lever (0.5045ms)
+✔ Part 10c: Lever Platform Verification (1.6416ms)
+▶ Part 10d: Blocker and Login Wall Guidance
+  ✔ detects login walls (e.g. Wellfound / LinkedIn sign-in) (2.4112ms)
+  ✔ evaluates closed job listings without crashing (1.9653ms)
+  ✔ handles 404 not found cleanly (9.5776ms)
+✔ Part 10d: Blocker and Login Wall Guidance (14.7326ms)
+(node:11988) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/form-filler.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=upload.download_resume duration_ms=0 result=ok at=2026-12-08T19:26:52.188Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=upload.set_input_files duration_ms=0 result=ok at=2026-12-08T19:26:52.190Z
+[automation-timing] start run_id=unknown attempt=0 session_id=none label=fill-resume.observe timeout_ms=60000 at=2026-12-08T19:26:52.198Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=fill-resume.observe duration_ms=0 result=ok at=2026-12-08T19:26:52.198Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=upload.download_resume duration_ms=0 result=ok at=2026-12-08T19:26:52.206Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=upload.set_input_files duration_ms=0 result=ok at=2026-12-08T19:26:52.206Z
+[automation-timing] start run_id=unknown attempt=0 session_id=none label=fill-resume.observe timeout_ms=60000 at=2026-12-08T19:26:52.207Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=fill-resume.observe duration_ms=1 result=error(Error: observe timed out) at=2026-12-08T19:26:52.208Z
+✔ Bug 5: résumé file input resolved deterministically without LLM observe (8.8139ms)
+✔ Bug 5: LLM observe is only a fallback when no file input exists (11.4325ms)
+✔ Bug 5: a timed-out observe fallback does not throw and degrades gracefully (1.565ms)
+(node:15732) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/form-filler.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Part 12a: assertSubmitClickAllowed throws DryRunSubmitBlockedError when AI_APPLY_DRY_RUN=true (13.1374ms)
+✔ Part 12b: assertSubmitClickAllowed refuses a submit when AI_APPLY_DRY_RUN is unset (0.6132ms)
+✔ Part 12c: safeSubmitAndConfirm throws at the click when env is dry-run but the argument is false; Submit is never clicked (4.7251ms)
+✔ Part 12d: detectSubmissionSuccess captures confirmation URL and reference number on thank-you redirect (1.8147ms)
+✔ Part 12e: detectSubmissionSuccess stays unconfirmed when there is no proof (1.0714ms)
+✔ post-submit CAPTCHA resume confirms the current page without submitting again (5.2437ms)
+✔ post-submit CAPTCHA resume refuses to claim success without confirmation evidence (1.6815ms)
+(node:16968) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/src/agents/aiApplyGraph.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Part 1a: Graph executes full Planner -> ... -> Reflector flow on dummy run (282.0164ms)
+✔ Part 1b: State persists to store and reloads after simulated crash (104.3705ms)
+✔ Part 1c: Step log rows contain all monitoring view fields (79.1176ms)
+✔ Part 1d: Step cap of 50 stops a looping / over-budget run (45.5712ms)
+✔ Part 1e: DRY_RUN=false without confirmation evidence marks unconfirmed, never success (46.8598ms)
+✔ Part 1a: Session Replay link opens in a new tab with noopener noreferrer (21.3785ms)
+✔ Part 1b: Open job posting links open in a new tab with noopener noreferrer (6.6358ms)
+(node:19840) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/failure.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ submit context classifies a missing database column as db_error (6.1421ms)
+✔ submit context reports application_not_found only for an empty successful query (1.0318ms)
+✔ submit context resolves and returns context for a valid application row (0.6593ms)
+(node:14988) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/browserLayer.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Part 2a: observePageState captures fresh DOM, scroll metrics, URL and screenshot (7.7597ms)
+✔ Part 2b: scrollAndScanPage scrolls <= 600px per step to bottom and collects lazy-loaded fields (3.2909ms)
+✔ Part 2c: groundedType reads back value and retries once with click-first-then-type (6.2125ms)
+✔ Part 2d: groundedClick locates, scrolls into view, clicks, and returns fresh observation (2.4426ms)
+✔ Part 2e: enforceToolCallDecision rejects plain-text and unverified completion (0.8077ms)
+✔ Part 2f: browser.ts exports session reuse & keepSessionOpen lifecycle (0.6316ms)
+(node:1356) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/failure.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Part 2a: forced failures produce every canonical failure_reason (3.8781ms)
+✔ Part 2b: buildStructuredFailureLog preserves run_id, step, session_id, stack, and failure_reason (3.3536ms)
+✔ Part 2c: connection/transient errors are retriable; final blockers are non-retriable (1.1166ms)
+✔ Part 2d: extractFailureReason reads [failure_reason] prefix from error_log (2.4166ms)
+(node:10792) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/formFillerEngine.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Part 3a & 3b: Fills text, date, dropdown, radio, checkbox, and resume PDF one field at a time with verification (32.5418ms)
+✔ A saved non-resume file answer is not satisfied by uploading the profile resume (3.9078ms)
+✔ A resume storage path alone is not treated as an uploaded file (5.2154ms)
+✔ Part 3c & 3d: Never guesses missing sensitive/personal data and blocks LLM fallback on sensitive fields (2.9555ms)
+✔ groundedType persists into a React-controlled input (prototype setter bypasses the tracker) (5.1348ms)
+✔ negative control: a naive value write is reverted by a controlled input (1.0661ms)
+✔ groundedType accepts a reformatted tel value by matching digits (3.782ms)
+✔ negative control: exact compare rejects the same reformatted tel value (2.0038ms)
+✔ groundedType drives an intl-tel-input widget: selects the country, types the national number, verifies E.164 digits (6.5514ms)
+(node:2324) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/inngest/events.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Part 3a: serve() registers v2 apply-run and resume analysis (15.1062ms)
+✔ Part 3b: event schemas validate job/application.detect and job/application.submit (6.6457ms)
+✔ Part 3c: POST /api/applications sends job/apply.start with idempotency key (5.35ms)
+✔ Part 3d: failure handlers filter on exact function_id & submit opens a fresh session (3.0525ms)
+▶ Part 4a: classifyConsentLabel
+  ✔ classifies 'Reject all' as reject (3.178ms)
+  ✔ classifies 'Decline all' as reject (0.6679ms)
+  ✔ classifies 'Necessary only' as reject (0.3515ms)
+  ✔ classifies 'Only essential cookies' as reject (0.2977ms)
+  ✔ classifies '×' as dismiss (0.6379ms)
+  ✔ classifies 'x' as dismiss (0.5399ms)
+  ✔ classifies 'Close' as dismiss (0.3699ms)
+  ✔ classifies 'Accept all' as accept (0.6895ms)
+  ✔ classifies 'I agree' as accept (0.6155ms)
+  ✔ classifies 'Got it' as accept (0.4985ms)
+  ✔ returns null for 'Manage cookies' (forbidden) (0.4414ms)
+  ✔ returns null for 'Cookie settings' (forbidden) (0.2895ms)
+  ✔ returns null for 'Customize' (forbidden) (0.3066ms)
+  ✔ returns null for 'Sign up' (forbidden) (0.2546ms)
+  ✔ returns null for empty string (0.2719ms)
+  ✔ uses ariaLabel when visible text is empty (0.2022ms)
+✔ Part 4a: classifyConsentLabel (15.8654ms)
+▶ Part 4b: chooseConsentAction (privacy-first order)
+  ✔ prefers reject over accept and dismiss (1.1425ms)
+  ✔ prefers dismiss over accept (0.4247ms)
+  ✔ falls back to accept when no reject/dismiss (0.4072ms)
+  ✔ returns null when all candidates are forbidden (0.3122ms)
+  ✔ returns null for empty candidates (0.2689ms)
+✔ Part 4b: chooseConsentAction (privacy-first order) (3.319ms)
+▶ Part 4c: cookieBannerTimelineMessage
+  ✔ returns correct message for 'rejected' (0.3866ms)
+  ✔ returns correct message for 'dismissed' (0.206ms)
+  ✔ returns correct message for 'accepted' (0.2506ms)
+  ✔ returns correct message for 'none' (0.2179ms)
+✔ Part 4c: cookieBannerTimelineMessage (1.5055ms)
+▶ Part 4d: overlay_blocked failure reason classification
+  ✔ FAILURE_REASONS includes overlay_blocked (0.4156ms)
+  ✔ FAILURE_REASON_LABELS maps overlay_blocked correctly (0.1747ms)
+  ✔ classifyFailureReason matches overlay/consent/obscured errors to overlay_blocked (0.4784ms)
+✔ Part 4d: overlay_blocked failure reason classification (1.4084ms)
+▶ Part 4e: removeDarkOverlays and pageInteractive exports
+  ✔ dismissCookieBanner.ts exports removeDarkOverlays (0.3327ms)
+  ✔ dismissCookieBanner.ts exports pageInteractive (0.1945ms)
+  ✔ dismissCookieBanner calls removeDarkOverlays after successful dismissal (0.2699ms)
+  ✔ browser.ts re-exports removeDarkOverlays and pageInteractive (0.2432ms)
+  ✔ findApplicationForm.ts imports and uses removeDarkOverlays (0.2257ms)
+  ✔ ensureApplicationForm.ts imports and uses removeDarkOverlays (0.2856ms)
+✔ Part 4e: removeDarkOverlays and pageInteractive exports (2.1483ms)
+▶ Part 4f: Dark overlay detection logic
+  ✔ defines OVERLAY_ZINDEX_THRESHOLD constant (0.3443ms)
+  ✔ removeDarkOverlays checks position fixed/absolute (0.212ms)
+  ✔ removeDarkOverlays checks viewport coverage (90%) (0.215ms)
+  ✔ removeDarkOverlays checks for dark background patterns (0.2241ms)
+  ✔ removeDarkOverlays skips elements with many interactive children (> 3) (0.1973ms)
+  ✔ removeDarkOverlays removes the element (element.remove()) (0.1965ms)
+✔ Part 4f: Dark overlay detection logic (1.9504ms)
+▶ Part 4g: Integration — Workable overlay handling
+  ✔ KNOWN_SELECTORS includes reject controls for all major CMPs (0.3186ms)
+  ✔ CONSENT_SIGNATURE covers all major CMP frameworks (0.3901ms)
+  ✔ Workable 'Decline all' button text matches the reject pattern (0.2943ms)
+✔ Part 4g: Integration — Workable overlay handling (1.4137ms)
+(node:13140) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/src/agents/aiApplyGraph.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Part 4a & 4b: Graph pauses on missing required fields via interrupt() and resumes with Command({ resume }) on same session (400.9211ms)
+✔ Part 4c: Inngest functions & answers route preserve sessionId and dispatch resume events cleanly (0.4511ms)
+(node:20476) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/browserbaseConnection.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[automation] Existing session dead-session-999 is not RUNNING (status=COMPLETED); creating a new session.
+▶ Part 5a: v2 runner registration and terminal cleanup
+  ✔ serves v2 and releases its Browserbase session at terminal completion (3.5988ms)
+✔ Part 5a: v2 runner registration and terminal cleanup (9.0921ms)
+▶ Part 5b: submitJobApplication fresh session enforcement
+  ✔ submitJobApplication uses retrySessionId (null on first attempt, own session on retry) (0.6543ms)
+  ✔ submitJobApplication sets keepSessionOpen: false (0.4709ms)
+✔ Part 5b: submitJobApplication fresh session enforcement (1.7731ms)
+▶ Part 5c: Concurrency limits matching Browserbase plan (limit: 3)
+  ✔ detectApplicationFields has concurrency limit of 3 (0.7494ms)
+  ✔ submitJobApplication has concurrency limit of 3 (0.4822ms)
+✔ Part 5c: Concurrency limits matching Browserbase plan (limit: 3) (1.7884ms)
+▶ Part 5d: Dead session recovery via resolveOrCreateLiveSession
+  ✔ replaces a dead (COMPLETED) session with a new session without error (1.727ms)
+✔ Part 5d: Dead session recovery via resolveOrCreateLiveSession (2.383ms)
+▶ Part 5e: Guarantee no session leaks after failed connect
+  ✔ releases newly created session if subsequent connect throws (0.6093ms)
+✔ Part 5e: Guarantee no session leaks after failed connect (1.0394ms)
+▶ Part 5f: Release before user-input pause
+  ✔ releases session before long waitForEvent pause in applyToJob (1.3076ms)
+✔ Part 5f: Release before user-input pause (1.839ms)
+(node:18668) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/submitAndConfirm.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Part 5a: executeWithStrategyFallback tries max 3 different strategies and stops with paused_blocked (11.902ms)
+✔ Part 5b: pre-submit verification blocks submit if any required field is empty in fresh DOM (5.2989ms)
+✔ Part 5c: DRY_RUN=true verifies all required fields and never clicks final submit (0.8389ms)
+✔ Part 5d: DRY_RUN=false returns unconfirmed without proof and success with confirmation proof (5.8257ms)
+(node:19436) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/botPolicy.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Part 6a: CAPTCHA & anti-bot challenges require a human and are never bypassed (3.884ms)
+✔ Part 6b: Login walls, closed postings, and 404s stop cleanly with paused_blocked (0.7465ms)
+✔ Part 6c: clean application text passes and CAPTCHA handling uses a bounded solver-first wait (1.4365ms)
+(node:10308) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/applications/mapProfileToFields.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Part 6a & 6b: Missing required fields are never invented
+  ✔ never invents missing phone number: puts phone in missingFields (12.8316ms)
+  ✔ uses savedAnswers when provided for sensitive questions (2.1332ms)
+✔ Part 6a & 6b: Missing required fields are never invented (17.7693ms)
+▶ Part 6c: isManualAnswerRequired guardrail
+  ✔ flags legal, immigration, and visa questions as requiring manual answer (1.9471ms)
+  ✔ flags demographic and voluntary disclosure questions (0.4979ms)
+  ✔ does not flag standard application questions (1.1144ms)
+✔ Part 6c: isManualAnswerRequired guardrail (4.7463ms)
+▶ Part 6d: detectApplicationFields structure & resume on user answers
+  ✔ registers all required pipeline steps in detectApplicationFields (4.1012ms)
+  ✔ reloads updated field mappings and logs ready_to_fill on user answer completion (1.5701ms)
+  ✔ resolves target job URL from job_applications / jobs_cache instead of nonexistent jobs.apply_url (0.4818ms)
+✔ Part 6d: detectApplicationFields structure & resume on user answers (7.4053ms)
+▶ Part 6e: savePlatformSchema filters custom fields
+  ✔ filters out custom questions from platform schemas (0.3069ms)
+✔ Part 6e: savePlatformSchema filters custom fields (0.5777ms)
+(node:18224) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/src/agents/aiApplyGraph.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Part 7a & 7b: Reflector updates Playbook Memory and emits structured RunMetrics (264.7101ms)
+✔ Part 7c: formatMonitoringTimeline sorts step_log chronologically by step_no (2.5597ms)
+(node:6712) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/form-filler.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Part 7a & 7b: submitJobApplication session & DRY_RUN guard
+  ✔ opens a brand-new Browserbase session on first attempt (retrySessionId is null at attempt 0) (2.046ms)
+  ✔ sets keepSessionOpen: false to guarantee cleanup in finally (0.399ms)
+  ✔ DRY_RUN=true halts submission and logs dry_run_completed (0.4267ms)
+  ✔ handles late unresolved fields with missing_info and next pass (0.4323ms)
+✔ Part 7a & 7b: submitJobApplication session & DRY_RUN guard (6.8507ms)
+▶ Part 7c: 3-attempt limit in fillSingleField
+  ✔ enforces max 3 attempts per field in fillSingleField (0.5532ms)
+  ✔ uses stagehand.observe to locate control when selector is missing or stale (0.4299ms)
+✔ Part 7c: 3-attempt limit in fillSingleField (3.0001ms)
+▶ Part 7d: Choice field validation before selection
+  ✔ validates exact option match (3.4553ms)
+  ✔ validates case-insensitive option match and returns exact casing (0.6036ms)
+  ✔ rejects values not in the allowed options (0.4981ms)
+✔ Part 7d: Choice field validation before selection (6.1201ms)
+▶ Part 7e: detectSubmissionSuccess confirmation detection
+  ✔ detects thank-you redirect as submission success (1.9734ms)
+  ✔ detects on-page confirmation copy without URL change (0.9885ms)
+  ✔ returns isSuccess: false when no confirmation indicators exist (0.7769ms)
+✔ Part 7e: detectSubmissionSuccess confirmation detection (4.286ms)
+(node:6612) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/src/agents/aiApplyGraph.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Part 8a: Full E2E mock Greenhouse run (scroll-scan -> fill -> interrupt -> resume -> submit -> confirm -> playbook) (222.5579ms)
+✔ Part 8b: Mock Lever DRY_RUN=true verifies all fields without clicking submit (4.9404ms)
+✔ Part 8c: Mock Workable CAPTCHA gate stops immediately with paused_blocked (1.0334ms)
+(node:13720) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/form-filler.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Part 8a & 8c: Missing info pause and resume flow
+  ✔ detectApplicationFields pauses with wait-for-user-info for up to 24h (3.9881ms)
+  ✔ answers route sends apply/user-answer to resume the v2 runner (0.4169ms)
+  ✔ detectApplicationFields resumes on user answer and emits submit event (0.5628ms)
+✔ Part 8a & 8c: Missing info pause and resume flow (8.4202ms)
+▶ Part 8b: Profile without phone triggers missing_info
+  ✔ maps phone as missing and marks missingFields array (6.4703ms)
+  ✔ resumes with filled status when user provides phone answer (1.125ms)
+✔ Part 8b: Profile without phone triggers missing_info (8.4114ms)
+▶ Part 8d: 24h timeout refund guarantee
+  ✔ detectApplicationFields refunds credit on 24h user-info timeout (0.9378ms)
+  ✔ submitJobApplication refunds credit on late input timeout (0.6035ms)
+✔ Part 8d: 24h timeout refund guarantee (2.5972ms)
+▶ Part 8e & 8f: DRY_RUN safety guard and confirmation evidence
+  ✔ DRY_RUN stops before clicking final submit button (1.1329ms)
+  ✔ detectSubmissionSuccess rejects unconfirmed submission (1.083ms)
+  ✔ detectSubmissionSuccess confirms when confirmation text is found (1.2027ms)
+✔ Part 8e & 8f: DRY_RUN safety guard and confirmation evidence (4.4799ms)
+(node:13128) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/botPolicy.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Part 9a: Strict anti-bot & CAPTCHA detection without bypass
+  ✔ stops immediately with paused_blocked when Cloudflare Turnstile is detected (11.1863ms)
+  ✔ stops immediately with paused_blocked when reCAPTCHA is detected (0.7541ms)
+✔ Part 9a: Strict anti-bot & CAPTCHA detection without bypass (15.5713ms)
+▶ Part 9b: HTTP 429 & rate limiting backoff classification
+  ✔ identifies 429 / rate limit as transient and retriable (1.3223ms)
+  ✔ classifies rate limit errors into llm_failed or timeout failure reasons (1.4934ms)
+✔ Part 9b: HTTP 429 & rate limiting backoff classification (3.4955ms)
+▶ Part 9c & 9d: Playbook Memory saves and transfers lessons across runs
+  ✔ Run 1 records working selectors and Run 2 retrieves them (1.9662ms)
+  ✔ increments successCount when a second run succeeds (7.1946ms)
+✔ Part 9c & 9d: Playbook Memory saves and transfers lessons across runs (9.8711ms)
+(node:19672) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/browserbaseConnection.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[automation] Failed to retrieve session sess-1 status: network error
+[automation] Connect attempt 1/3 failed for session sess-1 (status=UNKNOWN): CDP websocket failed to open
+[automation] Connect attempt 2/3 failed for session sess-1 (status=UNKNOWN): CDP websocket failed to open
+[automation] Connect attempt 1/3 failed for session sess-2 (status=UNKNOWN): CDP websocket failed to open
+[automation] Connect attempt 2/3 failed for session sess-2 (status=UNKNOWN): CDP websocket failed to open
+[automation] Connect attempt 3/3 failed for session sess-2 (status=UNKNOWN): CDP websocket failed to open
+[automation] Connect attempt 1/3 failed for session sess-3 (status=COMPLETED): CDP websocket failed to open. Session is not RUNNING; aborting retries.
+[automation] Existing session dead-session-id is not RUNNING (status=COMPLETED); creating a new session.
+[automation] Connect attempt 1/3 failed for session flaky-session-id (status=RUNNING): CDP websocket failed to open
+[automation] Connect attempt 2/3 failed for session flaky-session-id (status=RUNNING): CDP websocket failed to open
+[automation] Connect attempt 3/3 failed for session flaky-session-id (status=RUNNING): CDP websocket failed to open
+[automation] Exhausted connect retries for session flaky-session-id (CDP websocket failed to open); creating a fresh session.
+✔ Part 9a: validateConnectUrl accepts wss:// and rejects other forms (12.0563ms)
+✔ Part 9b: checkSessionRunning returns running=false for non-RUNNING statuses (2.2354ms)
+✔ Part 9c: connectWithRetry retries 3x on CDP failure, aborts early for non-RUNNING session (3.131ms)
+✔ Part 9d: resolveOrCreateLiveSession creates a new session when existing is COMPLETED (2.1514ms)
+✔ Part 9d-reuse: resolveOrCreateLiveSession reuses a RUNNING session (6.8868ms)
+✔ Part 9e: resolveOrCreateLiveSession falls back to new session after exhausted retries on RUNNING session (3.2522ms)
+✔ Part 9f: browser.ts exports releaseBrowserbaseSessionById & getOrCreateAutomationSession (21.0351ms)
+✔ Part 9g: functions.ts releases session before 24h waitForEvent pause (5.3617ms)
+(node:19000) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/apply/eventIds.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ graph executes nodes in order and routes required fields through ask_user (13895.7639ms)
+✔ checkpoint resumes the next node after a simulated process crash (7327.6612ms)
+✔ active deadline only decreases for active node execution (7491.3933ms)
+✔ duplicate start events reuse the same idempotency key (0.2604ms)
+✔ repeated failure handling invokes the refund operation once (0.4684ms)
+✔ the dry-run flag defaults to true and the graph step cap is 50 (0.2534ms)
+▶ Phase 2 - Unit & Form Validation Tests
+  ✔ signUp validation fails when full_name is missing (3.3387ms)
+  ✔ signUp validation fails when password is shorter than 8 characters (0.3614ms)
+  ✔ signUp validation passes with valid full_name, email, and password >= 8 chars (2.3004ms)
+  ✔ signIn validation fails when email or password is missing (0.3931ms)
+  ✔ signUp client-side password matching check works as expected (0.4626ms)
+✔ Phase 2 - Unit & Form Validation Tests (11.6182ms)
+▶ Phase 2 - Middleware Logic & Route Guard Tests
+  ✔ redirects unauthenticated user accessing /dashboard to /login (4.9923ms)
+  ✔ redirects unauthenticated user accessing nested /dashboard/profile to /login (1.3725ms)
+  ✔ allows unauthenticated user to access /login (1.0604ms)
+  ✔ allows unauthenticated user to access /signup (1.2353ms)
+  ✔ allows unauthenticated user to access landing page / (0.9731ms)
+  ✔ redirects authenticated user accessing /login to /dashboard (0.3565ms)
+  ✔ redirects authenticated user accessing /signup to /dashboard (0.3494ms)
+  ✔ allows authenticated user to access /dashboard (0.3186ms)
+✔ Phase 2 - Middleware Logic & Route Guard Tests (12.5396ms)
+▶ Phase 2 - Live HTTP Integration Tests (localhost:3000)
+  ✔ GET /dashboard without session returns 307 redirect to /login (273.1267ms)
+  ✔ GET /login returns HTTP 200 with Sign In page content (17671.9436ms)
+  ✔ GET /signup returns HTTP 200 with Sign Up page content (29004.9667ms)
+  ✔ GET /auth/callback without code redirects to /login with oauth_failed (2259.08ms)
+  ✔ GET / returns HTTP 200 (6914.6124ms)
+✔ Phase 2 - Live HTTP Integration Tests (localhost:3000) (56125.1142ms)
+✔ Phase 2 scan maps grounded controls to stable, typed fields (8810.4946ms)
+✔ Phase 2 detaches CDP using the captured transport after closing Stagehand (245.0559ms)
+▶ Phase 3 - Static Asset & File Integrity Tests
+  ✔ verifies public/jobbuddy-logo.png exists and is a valid non-empty PNG file (4.2273ms)
+  ✔ verifies all required Phase 3 dashboard route directories exist (3.4721ms)
+  ✔ verifies all required Phase 3 dashboard components exist (3.1639ms)
+✔ Phase 3 - Static Asset & File Integrity Tests (21.1625ms)
+▶ Phase 3 - Live HTTP Integration Tests (localhost:3000)
+  ✔ serves /jobbuddy-logo.png with HTTP 200 and image/png content type (2234.105ms)
+  ✔ guards /dashboard and redirects unauthenticated requests to /login (60.4822ms)
+  ✔ guards /dashboard/jobs and redirects unauthenticated requests to /login (87.5613ms)
+  ✔ guards /dashboard/resume and redirects unauthenticated requests to /login (42.3677ms)
+  ✔ guards /dashboard/profile and redirects unauthenticated requests to /login (80.1243ms)
+  ✔ guards /dashboard/applications and redirects unauthenticated requests to /login (16.7807ms)
+  ✔ guards /dashboard/billing and redirects unauthenticated requests to /login (23.5447ms)
+  ✔ guards /dashboard/settings and redirects unauthenticated requests to /login (16.1124ms)
+✔ Phase 3 - Live HTTP Integration Tests (localhost:3000) (2563.591ms)
+✔ v2 map uses profile data while keeping sensitive and unrelated uploads missing (457.9975ms)
+✔ v2 submit outcome records fresh required-field failures and dry-run status (9052.9915ms)
+(node:15544) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/applications/answer-validation.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ partial application answers
+  ✔ keeps unanswered required fields open after saving only a partial answer (4.119ms)
+  ✔ merges answers saved across multiple submissions before marking complete (5.0077ms)
+  ✔ does not treat blank, false, or empty checkbox values as supplied answers (16.6223ms)
+  ✔ counts a resume-backed required field as satisfied when a resume exists (0.4924ms)
+✔ partial application answers (32.1701ms)
+(node:2716) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/browserLayer.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ verify: a filled text field with a stale/null selector is located by name (regression) (5.5085ms)
+✔ verify: a stale non-null selector is ignored and the field is re-located with a fresh selector (regression) (0.833ms)
+✔ verify: a camelCase DOM name matches the slugged scanned key (1.0668ms)
+✔ verify: a genuinely empty required text field is reported unfilled (0.7242ms)
+✔ verify: radio group is filled when any option is checked (0.9298ms)
+✔ verify: radio group with nothing checked is unfilled (0.6262ms)
+✔ verify: checkbox reflects checked state and file reflects an uploaded file (0.8625ms)
+✔ verify: a select with no chosen value is unfilled, with a value is filled (0.7288ms)
+▶ Phase 5 - File Integrity & Architecture Tests
+  ✔ verifies all database migrations exist for jobs cache (9.0569ms)
+  ✔ verifies migration enforces jobs_cache naming and RLS security (1.7508ms)
+  ✔ verifies all required Phase 5 library modules exist (3.2325ms)
+  ✔ verifies all required Phase 5 components exist (7.4907ms)
+✔ Phase 5 - File Integrity & Architecture Tests (25.6783ms)
+▶ Phase 5 - Business Logic & UI Visual Token Compliance
+  ✔ verifies the brand lime accent token is applied in UI components (3.1908ms)
+  ✔ verifies 6-hour caching rule in lib/jobs/cache.ts (1.1186ms)
+  ✔ verifies platform site filters in lib/jobs/query-builder.ts (1.0936ms)
+✔ Phase 5 - Business Logic & UI Visual Token Compliance (6.183ms)
+▶ Phase 5 - Live HTTP Security & Route Integration
+  ✔ guards /dashboard/jobs and redirects unauthenticated requests (233.0484ms)
+  ✔ verifies /login page responds with HTTP 200 (16360.5716ms)
+✔ Phase 5 - Live HTTP Security & Route Integration (16594.6896ms)
+▶ Tavily Search API & Brave Removal Validation
+  ✔ confirms lib/jobs/brave.ts is removed (2.5483ms)
+  ✔ confirms lib/jobs/tavily.ts exists and uses @tavily/core (1.2366ms)
+  ✔ confirms features/jobs/actions.ts uses searchTavilyMultiple (0.7474ms)
+  ✔ confirms .env.local has TAVILY_API_KEY (0.8259ms)
+  ✔ confirms docs/Architecture.md reflects Tavily (2.217ms)
+✔ Tavily Search API & Brave Removal Validation (10.089ms)
+▶ Token-Based Theming & Image 2 Compliance
+  ✔ verifies header sign-out button is plain text style (2.2633ms)
+  ✔ verifies app-sidebar uses sidebar tokens and no light-only hardcoded colors (0.884ms)
+  ✔ verifies welcome banner uses the card token surface (0.7097ms)
+  ✔ verifies platform selector cards use surface + accent tokens (0.6777ms)
+  ✔ verifies job cards use surface + border tokens (0.9252ms)
+  ✔ verifies profile completeness widget uses card tokens and keeps the SVG ring (0.7463ms)
+✔ Token-Based Theming & Image 2 Compliance (7.0273ms)
+✔ v2 dry-run routes through reflection and never enters confirmation (8159.8888ms)
+✔ submit outcome stays dry-run without proof and only confirms with evidence (13346.7665ms)
+(node:4300) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/applications/stateMachine.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Automation failure diagnostics
+  ✔ keeps the real cause of a plain-object rejection (2.5743ms)
+  ✔ never lets a timeline write abort an application run (1.5815ms)
+✔ Automation failure diagnostics (6.5147ms)
+▶ Grounded form filling
+  ✔ only invokes Stagehand observe when the DOM selector is missing or stale (0.9225ms)
+✔ Grounded form filling (1.2704ms)
+▶ Application form detection guards
+  ✔ ignores job-board search and filter controls (1.0367ms)
+  ✔ recognizes candidate application fields (1.2993ms)
+  ✔ rejects unrelated career-site redirects for supported ATS platforms (0.6648ms)
+✔ Application form detection guards (3.7134ms)
+▶ Canonical application URLs
+  ✔ resolves the Greenhouse board slug and Samsara job id (1.2364ms)
+  ✔ uses gh_jid only when a Greenhouse board slug is known (1.1526ms)
+  ✔ builds the Lever and Workable apply routes (1.0421ms)
+✔ Canonical application URLs (4.2577ms)
+▶ Phase 6 Prompt B - State Machine Validation
+  ✔ allows valid forward transitions (0.6379ms)
+  ✔ allows transition to failed from any non-terminal state (0.2066ms)
+  ✔ strictly rejects invalid transitions (0.7731ms)
+  ✔ correctly identifies terminal states (0.2054ms)
+✔ Phase 6 Prompt B - State Machine Validation (2.326ms)
+▶ Daily application allowance
+  ✖ keeps the free plan limit aligned with the 10/day dashboard offer (121.0908ms)
+✖ Daily application allowance (121.6822ms)
+▶ Phase 6 Prompt B - Blocker & Security Guardrails
+  ✔ detects CAPTCHAs from the challenge copy shown to a human (1.765ms)
+  ✔ does not flag CAPTCHA widget markup that ATS pages ship by default (2.8744ms)
+  ✔ detects closed or expired positions (0.3735ms)
+  ✔ detects login walls (0.3374ms)
+  ✔ detects 404 / missing pages (0.2789ms)
+  ✔ maps blockers to user-friendly messages for the status UI (0.6586ms)
+✔ Phase 6 Prompt B - Blocker & Security Guardrails (8.2038ms)
+▶ Phase 6 Prompt B - Semantic Categorization & Profile Mapping
+  ✔ splits full name cleanly into first and last name (1.0711ms)
+  ✔ maps standard profile fields to 'filled' (8.4571ms)
+  ✔ maps a profile country only when it matches a grounded select option (3.1696ms)
+  ✔ NEVER auto-fills work authorization or visa sponsorship unless explicitly saved (1.4399ms)
+  ✔ handles sensitive/EEO questions by declining to answer when option exists (0.8188ms)
+  ✔ marks custom free-text questions as 'needs_answer' (never auto-generated in Prompt B) (0.9563ms)
+  ✔ sanitizes logs: safe mapping summary has zero PII (2.8191ms)
+✔ Phase 6 Prompt B - Semantic Categorization & Profile Mapping (29.1197ms)
+▶ Phase 6 Prompt B - Platform Schemas & Domain Extraction
+  ✔ extracts clean domain names from URLs (0.8468ms)
+  ✔ excludes custom questions from the shared platform schema (0.6037ms)
+  ✔ infers semantic categories reliably (5.9055ms)
+✔ Phase 6 Prompt B - Platform Schemas & Domain Extraction (7.9848ms)
+▶ Phase 6 Prompt B - Platform Dry-Run Table Simulation
+  ✔ verifies dry-run mode flag (1.8699ms)
+  ✔ evaluates simulated scan outcomes across the 4 supported platforms (6.5501ms)
+  ✔ strictly rejects wrong values like job title in a sponsorship question (Part 4 Fix) (0.4778ms)
+  ✔ preserves multi-checkbox answers and rejects values outside the form options (0.7462ms)
+  ✔ accepts only IDs in the shared apply event contract (8.5535ms)
+✔ Phase 6 Prompt B - Platform Dry-Run Table Simulation (19.2041ms)
+▶ Phase 6 Prompt B - Browser session failure classification
+  ✔ sees through Stagehand's wrapper error and treats a connection failure as transient (6.9683ms)
+  ✔ classifies status codes from the wrapped error (1.095ms)
+  ✔ reads the Browserbase SDK shapes (`statusCode` and a plain-object cause) (1.2698ms)
+  ✔ leaves Stagehand's opaque session error unresolved so the API probe runs (1.064ms)
+  ✔ asks the Browserbase API for the real cause when Stagehand masks it (1.8742ms)
+✔ Phase 6 Prompt B - Browser session failure classification (13.1646ms)
+(node:8624) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/dismissCookieBanner.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ cookie banner: explicit acceptance
+  ✔ classifies reject, dismiss and accept labels (7.9249ms)
+  ✔ never matches forbidden controls (0.4414ms)
+  ✔ prefers accept over reject and dismiss (0.5242ms)
+  ✔ uses reject when no accept control exists (0.3773ms)
+  ✔ accepts explicit acceptance and safely returns null without consent controls (0.3837ms)
+  ✔ maps outcomes to timeline messages (0.3951ms)
+✔ cookie banner: explicit acceptance (15.5543ms)
+✔ isGenericFieldLabel separates placeholder boilerplate from real questions (351.3209ms)
+✔ answerableMissingFields drops uploads, unlabeled, and optional controls (317.9448ms)
+✔ askUser fails fast when no missing field is answerable and pauses when one is (7557.6954ms)
+✔ routeAfter arms a human pause only for answerable missing fields (7380.0979ms)
+✔ scan keeps an unlabeled/generic control empty instead of inventing a question (928.8239ms)
+(node:13112) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/profile/completeness.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Profile Completeness Bug: 75% Certifications does NOT give 99% or 100% (3.8618ms)
+✔ Config and Sections: Optional sections skipped if 0 items (2.2175ms)
+✔ URL validation helper isValidUrl (0.5459ms)
+(node:12600) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/jobs/query-parser.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Query Parser & Search Matching Tests
+  ✔ parses 'ML Engineer in Dubai jobs' correctly (3.9196ms)
+  ✔ parses 'Dubai ML Engineer' correctly (3.6765ms)
+  ✔ parses 'ML Engineer Dubai jobs' correctly (2.4328ms)
+  ✔ parses title-only query 'Senior React Developer' (1.048ms)
+  ✔ matches title synonyms (ML Engineer ~ Machine Learning Engineer ~ AI/ML) (3.2059ms)
+  ✔ matches location aliases (Dubai ~ UAE, and includes Remote) (0.6347ms)
+  ✔ falls back to title matches when exact location yields 0 results (2.2411ms)
+✔ Query Parser & Search Matching Tests (21.5468ms)
+(node:13080) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/automation/findApplicationForm.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.scan_page duration_ms=22 result=ok at=2026-12-08T19:28:41.153Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.custom_options duration_ms=1 result=ok at=2026-12-08T19:28:41.154Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.scan_page duration_ms=14 result=ok at=2026-12-08T19:28:41.227Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.custom_options duration_ms=0 result=ok at=2026-12-08T19:28:41.228Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.scan_page duration_ms=9 result=ok at=2026-12-08T19:28:41.267Z
+[automation-timing] run_id=unknown attempt=0 session_id=none sub_action=find_form.custom_options duration_ms=0 result=ok at=2026-12-08T19:28:41.267Z
+▶ radio grouping in form detection
+  ✔ groups same-name radios into one field with the question label and options (239.7206ms)
+  ✔ uses the fieldset legend as the question label when present (70.2178ms)
+  ✔ groups YES/NO radios with different names under their question label (39.3543ms)
+✔ radio grouping in form detection (351.7118ms)
+(node:16460) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/applications/mapProfileToFields.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ Resume/CV label sanitization & detection
+  ✔ uses the same stable fallback label for display and saved answers (4.0177ms)
+  ✔ strips upload widget garbage from label (1.309ms)
+  ✔ strips inline-SVG accessibility fallback text from labels (0.7574ms)
+  ✔ detects resume fields from various phrases and types (1.0684ms)
+✔ Resume/CV label sanitization & detection (11.0279ms)
+▶ Auto-mapping Resume/CV to uploaded profile resume
+  ✔ maps garbled resume label directly to user resume and excludes from missingFields (mapProfileToFields) (4.0554ms)
+  ✔ maps garbled resume label directly in mapDetectedFieldsToProfile (2.3495ms)
+  ✔ does not map a references upload to the candidate resume (1.0736ms)
+  ✔ accurately normalizes phone number regardless of formatting (1.0842ms)
+✔ Auto-mapping Resume/CV to uploaded profile resume (9.7272ms)
+(node:13076) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/lib/apply/playbook.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\E:\Programming\Full Stack Projects\AI Job Application Agent\Project\jobbuddy\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ playbook catalog is data: every situation declares when/detect/ladder (2.5934ms)
+✔ catalog ids are unique (0.3745ms)
+✔ priority: a captcha wall wins over a cookie overlay on the same page (0.4029ms)
+✔ listing situation: pageClass job_list maps to listing_not_form (0.4637ms)
+✔ offsite redirect maps to offsite_redirect (0.2244ms)
+✔ cookie overlay is detected from a still-present banner (1.8671ms)
+✔ answer_not_persisted is detected from unverified typed values (1.0862ms)
+✔ field_unresolved is detected from unresolved required labels (0.6199ms)
+✔ pause_waiting_on_human is detected from a missing_info pause (0.5178ms)
+✔ dry_run_guard only fires at submit while DRY_RUN is on (0.6513ms)
+✔ decision ladder escalates with attempts and clamps at the last rung (1.2975ms)
+✔ no matching situation returns null (0.4475ms)
+✔ every decision renders ONE SITUATION -> INTENT -> ACTION -> EXPECTED RESULT line (1.6178ms)
+ℹ tests 448
+ℹ suites 82
+ℹ pass 447
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 123362.6689
+
+✖ failing tests:
+
+test at tests\phase6_apply_automation.test.mjs:211:3
+✖ keeps the free plan limit aligned with the 10/day dashboard offer (121.0908ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  5 !== 10
+  
+      at TestContext.<anonymous> (file:///E:/Programming/Full%20Stack%20Projects/AI%20Job%20Application%20Agent/Project/jobbuddy/tests/phase6_apply_automation.test.mjs:212:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at node:internal/test_runner/test:1903:71
+      at node:internal/per_context/primordials:504:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:478:3)
+      at node:internal/per_context/primordials:504:9
+      at Array.map (<anonymous>) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 5,
+    expected: 10,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

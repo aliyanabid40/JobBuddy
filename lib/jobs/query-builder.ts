@@ -2,11 +2,11 @@
  * @file lib/jobs/query-builder.ts
  * Builds platform-specific Tavily search queries from user profile data.
  *
- * Exact platform patterns:
- *  - Greenhouse: "site:job-boards.greenhouse.io OR site:boards.greenhouse.io {jobTitle} {location}" (site:greenhouse.io)
- *  - Lever:      "site:jobs.lever.co {jobTitle} {location}" (site:lever.co)
- *  - Workable:   "site:apply.workable.com {jobTitle} {location}" (site:workable.com)
- *  - Wellfound:  "site:wellfound.com/jobs {jobTitle} {location}" (site:wellfound.com)
+ * Exact platform patterns (quoted title + top-3 skills):
+ *  - Greenhouse: "site:job-boards.greenhouse.io OR site:boards.greenhouse.io \"{jobTitle}\" {topSkills} {location}" (site:greenhouse.io)
+ *  - Lever:      "site:jobs.lever.co \"{jobTitle}\" {topSkills} {location}" (site:lever.co)
+ *  - Workable:   "site:apply.workable.com \"{jobTitle}\" {topSkills} {location}" (site:workable.com)
+ *  - Wellfound:  "site:wellfound.com/jobs \"{jobTitle}\" {topSkills} {location}" (site:wellfound.com)
  */
 
 import type { UserProfileForJobs, Platform } from "./types";
@@ -40,10 +40,18 @@ export function buildPlatformQuery(
   const location =
     rawLoc && rawLoc.toLowerCase() !== "remote" ? rawLoc.split(",")[0]?.trim() : "";
 
+  // Top 3 skills sharpen relevance without over-constraining results
+  const topSkills = (profile.skills || [])
+    .map((s) => (s || "").trim())
+    .filter((s) => s.length > 0)
+    .slice(0, 3);
+
   const prefix = PLATFORM_SITE_FILTERS[platform];
-  return location
-    ? `${prefix} ${jobTitle} ${location}`.trim()
-    : `${prefix} ${jobTitle}`.trim();
+  // Quote the title so the search engine treats it as an exact phrase
+  return [prefix, `"${jobTitle}"`, ...topSkills, location]
+    .filter((part) => part && part.length > 0)
+    .join(" ")
+    .trim();
 }
 
 /**
@@ -54,7 +62,7 @@ export function buildBroaderPlatformQuery(
   platform: Platform
 ): string {
   const jobTitle = (profile.role || profile.title || "Software Engineer").trim();
-  return `${PLATFORM_SITE_FILTERS[platform]} ${jobTitle}`.trim();
+  return `${PLATFORM_SITE_FILTERS[platform]} "${jobTitle}"`.trim();
 }
 
 /**

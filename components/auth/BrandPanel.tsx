@@ -4,39 +4,47 @@ import { Check, Briefcase, Bookmark, Sparkles } from "lucide-react";
 
 export function BrandPanel() {
   return (
-    <div className="hidden lg:flex flex-col w-1/2 bg-gradient-to-br from-accent-soft to-card dark:from-[#0F1A05] dark:to-[#0A0A0B] p-16 relative overflow-hidden border-r border-border">
-      {/* Background patterns */}
-      <div className="absolute inset-0 opacity-[0.03] pointer-events-none"
-           style={{ backgroundImage: 'radial-gradient(var(--foreground) 0.5px, transparent 0.5px)', backgroundSize: '24px 24px' }} />
-
-      {/* Blurred lime blobs — soft glows in both themes */}
-      <div className="absolute top-[10%] left-[10%] w-[400px] h-[400px] bg-accent/10 blur-[100px] rounded-full pointer-events-none" />
-      <div className="absolute bottom-[10%] right-[10%] w-[300px] h-[300px] bg-accent/[0.12] blur-[80px] rounded-full pointer-events-none" />
+    <div className="hidden lg:flex flex-col w-1/2 bg-card p-16 relative overflow-hidden border-r border-border">
+      {/* Subtle, theme-aware grid texture */}
+      <div
+        aria-hidden="true"
+        className="landing-grid pointer-events-none absolute inset-0 opacity-[0.6]"
+      />
 
       {/* Header Logo */}
-      <AuthLogo className="relative z-20 mb-20" />
+      <AuthLogo className="relative z-20 mb-20 animate-rise" />
 
       <div className="flex-1 space-y-12 relative z-10 pl-4">
-        <div className="max-w-md space-y-6">
-          <div className="inline-flex items-center gap-2 text-[11px] font-bold text-accent-text uppercase tracking-[0.2em]">
-            <Sparkles size={14} className="text-accent" fill="currentColor" />
-            YOUR NEXT CHAPTER, ON AUTOPILOT
+        <div className="max-w-md space-y-6 animate-rise" style={{ animationDelay: "70ms" }}>
+          <div className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accent-text">
+            <span aria-hidden="true" className="h-px w-6 bg-accent" />
+            Your next chapter, on autopilot
           </div>
 
-          <h1 className="text-[44px] font-semibold text-foreground leading-[52px]">
-            Let AI find and apply to your <span className="text-accent-text">dream job.</span>
+          <h1 className="text-balance font-display text-[44px] font-semibold text-foreground leading-[1.06] tracking-tight">
+            Let AI find and apply to your{" "}
+            <span className="relative inline-block">
+              dream job.
+              <span
+                aria-hidden="true"
+                className="draw-underline absolute -bottom-0.5 left-0 h-[0.1em] w-full rounded-full bg-accent"
+              />
+            </span>
           </h1>
 
-          <p className="text-muted-foreground text-[15px] leading-[1.6] max-w-[420px]">
+          <p className="text-pretty text-muted-foreground text-[15px] leading-[1.6] max-w-[420px]">
             Less searching. More possibilities. Your personal AI agent takes the
             busywork out of your job search.
           </p>
         </div>
 
-        {/* Floating Preview Cards */}
-        <div className="relative py-12 ml-4">
+        {/* Product preview cards */}
+        <div
+          className="relative py-12 ml-4 space-y-4 animate-rise"
+          style={{ animationDelay: "140ms" }}
+        >
           {/* Mini Job Card */}
-          <div className="w-[380px] bg-card rounded-2xl border border-border p-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)] relative z-20">
+          <div className="w-[380px] surface-card hover-card rounded-2xl p-6 relative z-20">
             <div className="flex justify-between items-start mb-5">
               <div className="flex gap-4">
                 <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center text-primary-foreground font-bold text-lg">
@@ -64,10 +72,13 @@ export function BrandPanel() {
 
               <div className="flex justify-between items-center pt-2">
                 <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                  <Sparkles size={12} className="text-accent" fill="currentColor" />
+                  <Sparkles size={12} className="text-accent-text" />
                   Picked just for you
                 </div>
-                <button className="bg-accent hover:bg-accent-hover text-accent-foreground text-[11px] font-bold px-4 py-2 rounded-lg transition-colors">
+                <button
+                  type="button"
+                  className="btn-primary press rounded-lg px-4 py-2 text-[11px] font-bold"
+                >
                   Apply Now
                 </button>
               </div>
@@ -75,7 +86,7 @@ export function BrandPanel() {
           </div>
 
           {/* Stat Card */}
-          <div className="absolute top-[160px] left-[260px] w-[200px] bg-card rounded-2xl border border-border p-4 shadow-[0_10px_40px_rgba(0,0,0,0.08)] z-30 flex items-center gap-3">
+          <div className="w-[380px] surface-card hover-card rounded-2xl p-4 z-30 flex items-center gap-3">
             <div className="w-10 h-10 bg-accent-soft rounded-xl flex items-center justify-center text-accent-text">
               <Briefcase size={20} />
             </div>
@@ -87,7 +98,7 @@ export function BrandPanel() {
         </div>
 
         {/* Benefit Rows */}
-        <div className="space-y-5 pt-8">
+        <div className="space-y-5 pt-8 animate-rise" style={{ animationDelay: "210ms" }}>
           {[
             "Jobs that fit your skills and ambitions",
             "Tailored applications, sent automatically",
@@ -95,7 +106,7 @@ export function BrandPanel() {
           ].map((benefit, i) => (
             <div key={i} className="flex items-center gap-3">
               <div className="w-6 h-6 bg-accent-soft rounded-full flex items-center justify-center shrink-0">
-                <Check size={14} className="text-accent-text" strokeWidth={3} />
+                <Check size={14} className="text-accent-text" strokeWidth={2.5} />
               </div>
               <span className="text-[14px] font-medium text-muted-foreground">{benefit}</span>
             </div>
@@ -105,7 +116,7 @@ export function BrandPanel() {
 
       {/* Footer Text */}
       <div className="mt-auto relative z-10">
-        <p className="text-[12px] text-muted-foreground opacity-60 font-medium">
+        <p className="text-[12px] text-muted-foreground font-medium">
           Built for your ambition. Designed to give you time back.
         </p>
       </div>

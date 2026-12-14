@@ -9,8 +9,8 @@ import * as React from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { RefreshCw, Sparkles, AlertTriangle, FileCheck2, Loader2 } from "lucide-react";
-import { getAtsLabel, type AtsScoreData } from "@/lib/mocks/ats";
+import { RefreshCw, Gauge, AlertTriangle, FileCheck2, Loader2 } from "lucide-react";
+import { getAtsLabel, type AtsScoreData, type AtsInsights } from "@/lib/mocks/ats";
 
 interface AtsScoreCardProps {
   hasResume: boolean;
@@ -32,6 +32,7 @@ export function AtsScoreCard({
   const [scoreData, setScoreData] = React.useState<AtsScoreData | null>(
     initialScore ?? null
   );
+  const [insights, setInsights] = React.useState<AtsInsights | null>(null);
   const [isAnalyzingLocal, setIsAnalyzingLocal] = React.useState(false);
   const [isInitialLoading, setIsInitialLoading] = React.useState(hasResume && initialScore === undefined);
   const [localError, setLocalError] = React.useState<string | null>(null);
@@ -51,6 +52,7 @@ export function AtsScoreCard({
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || "Could not load ATS score.");
       }
+      setInsights(data.insights ?? null);
       if (data.score) {
         setScoreData(data.score);
         setIsInitialLoading(false);
@@ -118,6 +120,8 @@ export function AtsScoreCard({
       }
       if (data.score) {
         setScoreData(data.score);
+        // Refresh insights too (POST response only returns the score).
+        void fetchAtsScore(true);
       }
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : "ATS analysis failed.");
@@ -147,7 +151,7 @@ export function AtsScoreCard({
       <CardHeader className="pb-3 border-b border-border flex flex-row items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <CardTitle className="text-base font-semibold">ATS Score</CardTitle>
+            <CardTitle className="text-base font-semibold font-display">ATS Score</CardTitle>
             {scoreData && !isAnalyzing && (
               <Badge variant="outline" className={`text-[11px] font-semibold ${meta.badgeClass}`}>
                 {meta.label}
@@ -218,6 +222,7 @@ export function AtsScoreCard({
             </Button>
           </div>
         ) : scoreData ? (
+          <>
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
             {/* Left: Circular Score + Breakdown */}
             <div className="md:col-span-6 space-y-5">
@@ -253,7 +258,7 @@ export function AtsScoreCard({
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center gap-1.5">
-                    <Sparkles className={`w-4 h-4 ${meta.colorClass}`} />
+                    <Gauge className={`w-4 h-4 ${meta.colorClass}`} strokeWidth={1.5} />
                     <span className={`text-sm font-bold ${meta.colorClass}`}>{meta.label}</span>
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
@@ -264,8 +269,8 @@ export function AtsScoreCard({
 
               {/* Breakdown Bars */}
               <div className="space-y-2.5">
-                {breakdownRows.map((row) => (
-                  <div key={row.label} className="space-y-1">
+                {breakdownRows.map((row, i) => (
+                  <div key={row.label} className="space-y-1 animate-rise" style={{ animationDelay: `${i * 40}ms` }}>
                     <div className="flex justify-between text-xs font-medium">
                       <span className="text-foreground">{row.label}</span>
                       <span className="text-muted-foreground tabular-nums">
@@ -285,15 +290,16 @@ export function AtsScoreCard({
 
             {/* Right: Fix these tips */}
             <div className="md:col-span-6 space-y-2.5">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+              <h4 className="text-xs font-bold uppercase tracking-[0.14em] font-mono text-accent-text flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-warning" />
                 <span>Fix these ({scoreData.tips.length})</span>
               </h4>
               <ul className="space-y-2">
                 {scoreData.tips.slice(0, 5).map((tip, idx) => (
                   <li
                     key={idx}
-                    className="text-xs text-muted-foreground leading-relaxed flex items-start gap-2 bg-muted/40 p-2.5 rounded-xl border border-border"
+                    className="text-xs text-muted-foreground leading-relaxed flex items-start gap-2 bg-muted/40 p-2.5 rounded-xl border border-border animate-rise"
+                    style={{ animationDelay: `${idx * 40}ms` }}
                   >
                     <span className="text-accent-text font-bold shrink-0">{idx + 1}.</span>
                     <span>{tip}</span>
@@ -302,10 +308,62 @@ export function AtsScoreCard({
               </ul>
             </div>
           </div>
+
+          {/* Resume Intelligence: detected role, skills, and missing keywords */}
+          {insights && (
+            <div className="mt-6 pt-5 border-t border-border space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-[0.14em] font-mono text-accent-text">
+                  Resume Intelligence
+                </h4>
+                <span className="inline-flex items-center rounded-full border border-accent-border bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent-text">
+                  {insights.primaryRole}
+                </span>
+                <span className="text-[11px] font-medium text-muted-foreground capitalize">
+                  {insights.seniority} level
+                </span>
+              </div>
+
+              {insights.topSkills.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-foreground">Detected skills</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {insights.topSkills.slice(0, 12).map((skill) => (
+                      <span
+                        key={skill}
+                        className="rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {insights.suggestedKeywords.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-warning">
+                    Add these role-relevant keywords
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {insights.suggestedKeywords.slice(0, 10).map((keyword) => (
+                      <span
+                        key={keyword}
+                        className="rounded-full border border-warning-border bg-warning-soft px-2 py-0.5 text-[10px] font-medium text-warning"
+                      >
+                        {keyword}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          </>
         ) : (
           <div className="py-8 text-center space-y-3">
             <div className="h-11 w-11 rounded-2xl bg-accent-soft border border-accent-border flex items-center justify-center mx-auto text-accent-text">
-              <Sparkles className="w-5 h-5" />
+              <Gauge className="w-5 h-5" strokeWidth={1.5} />
             </div>
             <div>
               <p className="text-sm font-semibold text-foreground">ATS Score Not Generated Yet</p>

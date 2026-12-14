@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Check, Infinity as InfinityIcon, Sparkles, Zap } from "lucide-react";
+import { ArrowRight, Check, Gift, Infinity as InfinityIcon, Zap } from "lucide-react";
 import { SUBSCRIPTION_PLANS, type PlanId } from "@/lib/applications/plans";
 import { Section, SectionHeading } from "@/components/landing/shared";
 import { cn } from "@/lib/utils";
@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 const PLAN_ORDER: PlanId[] = ["free", "pro", "unlimited"];
 
 const PLAN_ICONS: Record<PlanId, React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>> = {
-  free: Sparkles,
+  free: Gift,
   pro: Zap,
   unlimited: InfinityIcon,
 };
@@ -32,7 +32,7 @@ export function Pricing({ isSignedIn }: PricingProps) {
         description="Every plan includes the full AI apply agent. You only pay for how many applications you send each day."
       />
 
-      <div className="mt-12 grid items-start gap-5 lg:grid-cols-3">
+      <div className="landing-reveal mt-12 grid items-start gap-5 lg:grid-cols-3">
         {PLAN_ORDER.map((planId) => {
           const plan = SUBSCRIPTION_PLANS[planId];
           const Icon = PLAN_ICONS[planId];
@@ -45,7 +45,7 @@ export function Pricing({ isSignedIn }: PricingProps) {
               className={cn(
                 "relative flex h-full flex-col rounded-2xl border p-6 transition-shadow",
                 isHighlighted
-                  ? "border-accent-border bg-card shadow-[0_8px_30px_rgba(168,245,16,0.14)] ring-1 ring-accent-border"
+                  ? "border-accent-border bg-card shadow-lg ring-1 ring-accent-border"
                   : "surface-card hover-card",
               )}
             >

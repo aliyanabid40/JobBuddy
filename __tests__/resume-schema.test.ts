@@ -174,8 +174,9 @@ describe("calculateProfileCompleteness", () => {
         email: "john@example.com",
       },
     });
-    // 60% of personal info (weight 0.20) = 12%
-    expect(score).toBe(12);
+    // 2 of 4 personal fields filled → 50% of the 20-pt personal weight, averaged
+    // over the 90 pts of active (non-empty) sections → floor(50 * 20 / 90) = 11
+    expect(score).toBe(11);
   });
 
   it("calculates high completeness score for a comprehensive profile", () => {
@@ -193,7 +194,7 @@ describe("calculateProfileCompleteness", () => {
           company: "A",
           title: "Eng",
           location: "",
-          start_date: "",
+          start_date: "2021",
           end_date: "",
           is_current: true,
           description: "",
@@ -203,7 +204,7 @@ describe("calculateProfileCompleteness", () => {
           company: "B",
           title: "Lead",
           location: "",
-          start_date: "",
+          start_date: "2023",
           end_date: "",
           is_current: false,
           description: "",
@@ -231,15 +232,15 @@ describe("calculateProfileCompleteness", () => {
       projects: [
         {
           title: "App",
-          description: "",
-          url: "",
+          description: "A web app",
+          url: "https://github.com/example/app",
           github_url: "",
           technologies: [],
         },
         {
           title: "CLI",
-          description: "",
-          url: "",
+          description: "A command line tool",
+          url: "https://github.com/example/cli",
           github_url: "",
           technologies: [],
         },
@@ -250,14 +251,14 @@ describe("calculateProfileCompleteness", () => {
           issuer: "Amazon",
           issue_date: "2023",
           expiration_date: "",
-          credential_url: "",
+          credential_url: "https://aws.amazon.com/verify/123",
         },
         {
           name: "CKA",
           issuer: "Linux Foundation",
           issue_date: "2024",
           expiration_date: "",
-          credential_url: "",
+          credential_url: "https://training.linuxfoundation.org/verify/456",
         },
       ],
     });

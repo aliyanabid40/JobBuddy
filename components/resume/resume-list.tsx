@@ -253,6 +253,19 @@ export function ResumeList({ initialResumes }: ResumeListProps) {
                   </div>
 
                   <div className="flex items-center gap-3 self-end sm:self-center shrink-0">
+                    {/* Find matching jobs (resume-driven search) */}
+                    {resume.parse_status === "done" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => router.push(`/dashboard/jobs?resumeId=${resume.id}`)}
+                        className="rounded-xl text-xs font-semibold"
+                        title="Search jobs matching this resume"
+                      >
+                        Find matching jobs
+                      </Button>
+                    )}
+
                     {/* Status Badge */}
                     {resume.parse_status === "done" ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-success-soft text-success border border-success-border">

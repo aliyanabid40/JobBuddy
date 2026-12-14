@@ -11,23 +11,57 @@ import { GoogleButton } from "@/components/auth/GoogleButton";
 import { Divider } from "@/components/auth/Divider";
 import { FormErrorBanner } from "@/components/auth/FormErrorBanner";
 import { Checkbox } from "@/components/ui/checkbox";
+import { createClient } from "@/lib/supabase/client";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = searchParams.get("next") ?? "/dashboard";
-  const oauthError = searchParams.get("error") === "oauth_failed";
+  const errorParam = searchParams.get("error");
   const resetSuccess = searchParams.get("message") === "password_reset_success";
 
-  const [error, setError] = useState<string | null>(
-    oauthError ? "Google sign-in failed. Please try again." : null
-  );
+  const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   // Prefetch the post-login destination so it renders instantly after auth.
   useEffect(() => {
     router.prefetch("/dashboard");
   }, [router]);
+
+  // A "sign-in failed" hint can arrive on the URL after an OAuth round trip.
+  // If the login actually succeeded, a session cookie is present — in that case
+  // forward the user to their destination instead of showing a false failure.
+  // Otherwise keep the hint and strip the param so a refresh or back-navigation
+  // can never resurface a stale error.
+  useEffect(() => {
+    if (errorParam !== "oauth_failed") return;
+
+    setError("Google sign-in failed. Please try again.");
+
+    let cancelled = false;
+    (async () => {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (cancelled) return;
+
+      if (user) {
+        router.replace(next);
+        return;
+      }
+
+      const params = new URLSearchParams(searchParams.toString());
+      params.delete("error");
+      const query = params.toString();
+      router.replace(query ? `/login?${query}` : "/login");
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [errorParam]);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -55,7 +89,7 @@ function LoginForm() {
     <div className="w-full space-y-8">
       {/* Title block */}
       <div className="space-y-2">
-        <h1 className="text-[32px] font-semibold text-foreground tracking-tight">
+        <h1 className="text-balance font-display text-[32px] font-semibold text-foreground tracking-tight">
           Welcome back
         </h1>
         <p className="text-muted-foreground text-[15px] font-medium opacity-80">
@@ -64,7 +98,7 @@ function LoginForm() {
       </div>
 
       {resetSuccess && (
-        <div className="flex items-center gap-2.5 p-3.5 text-[14px] font-medium rounded-xl bg-accent-soft border border-accent-border text-accent-text animate-in fade-in">
+        <div className="flex items-center gap-2.5 p-3.5 text-[14px] font-medium rounded-xl bg-accent-soft border border-accent-border text-accent-text animate-fade-in">
           <CheckCircle2 size={18} className="shrink-0" />
           <span>Password reset successfully! Please sign in with your new password.</span>
         </div>
