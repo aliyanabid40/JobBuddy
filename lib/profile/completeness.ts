@@ -15,6 +15,13 @@ export type RequiredSection = (typeof REQUIRED_SECTIONS)[number];
 export type OptionalSection = (typeof OPTIONAL_SECTIONS)[number];
 export type ProfileSectionKey = RequiredSection | OptionalSection;
 
+/**
+ * Minimum overall completeness required to unlock automatic job applications.
+ * Kept below 100 so that genuinely optional niceties (project/portfolio links,
+ * second-language polish) never hard-block a candidate who is otherwise ready.
+ */
+export const APPLY_MIN_COMPLETENESS = 80;
+
 export interface MissingProfileField {
   section: ProfileSectionKey;
   field: string;
@@ -33,7 +40,11 @@ export interface DetailedCompleteness {
   projects: number;
   certifications: number;
   isComplete?: boolean;
+  /** Overall >= APPLY_MIN_COMPLETENESS and no blocking required field is missing. */
+  canApply?: boolean;
   missingFields?: MissingProfileField[];
+  /** Non-blocking, recommended fields (e.g. project / credential links). */
+  recommendedFields?: MissingProfileField[];
 }
 
 export function isValidUrl(url: string | null | undefined): boolean {
@@ -117,6 +128,7 @@ export interface CompletenessInput {
 export function calculateDetailedCompleteness(data: CompletenessInput): DetailedCompleteness {
   const p = data.profile || {};
   const missingFields: MissingProfileField[] = [];
+  const recommendedFields: MissingProfileField[] = [];
 
   // 1. Personal info
   let personalFilled = 0;
@@ -226,7 +238,7 @@ export function calculateDetailedCompleteness(data: CompletenessInput): Detailed
       else missingFields.push({ section: "projects", field: "description", label: `Project ${idx + 1} Description`, tab: "projects", itemIndex: idx });
 
       if (isValidUrl(proj.url)) validProjFields++;
-      else missingFields.push({ section: "projects", field: "url", label: `Project ${idx + 1} Valid URL`, tab: "projects", itemIndex: idx });
+      else recommendedFields.push({ section: "projects", field: "url", label: `Project ${idx + 1} URL (recommended)`, tab: "projects", itemIndex: idx });
     });
     projects = Math.floor((validProjFields / totalProjFields) * 100);
   }
@@ -249,7 +261,7 @@ export function calculateDetailedCompleteness(data: CompletenessInput): Detailed
       else missingFields.push({ section: "certifications", field: "issue_date", label: `Certification ${idx + 1} Issue Date`, tab: "certifications", itemIndex: idx });
 
       if (isValidUrl(cert.credential_url)) validCertFields++;
-      else missingFields.push({ section: "certifications", field: "credential_url", label: `Certification ${idx + 1} Valid Credential URL`, tab: "certifications", itemIndex: idx });
+      else recommendedFields.push({ section: "certifications", field: "credential_url", label: `Certification ${idx + 1} Credential URL (recommended)`, tab: "certifications", itemIndex: idx });
     });
     certifications = Math.floor((validCertFields / totalCertFields) * 100);
   }
@@ -283,6 +295,10 @@ export function calculateDetailedCompleteness(data: CompletenessInput): Detailed
     overall = 99;
   }
 
+  // Apply gate: a candidate may start an automatic application once the core
+  // required fields are present AND the overall score clears the threshold.
+  const canApply = isComplete && overall >= APPLY_MIN_COMPLETENESS;
+
   return {
     overall,
     personal,
@@ -293,7 +309,9 @@ export function calculateDetailedCompleteness(data: CompletenessInput): Detailed
     projects,
     certifications,
     isComplete,
+    canApply,
     missingFields,
+    recommendedFields,
   };
 }
 

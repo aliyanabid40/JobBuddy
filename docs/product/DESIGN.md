@@ -146,4 +146,4 @@ Rules: one hero entrance per load, max one "moment" per page, no tilt, no auto-c
 2. Do NOT change project logic, DB, or API — visual only.
 3. After each phase: run `npx tsc --noEmit`; update section 0.
 4. Keep the BANNED list in mind on every edit.
-5. Record notable design decisions in `AI_APPLY_PROGRESS.md`.
+5. Record notable design decisions in `../automation/AI_APPLY_PROGRESS.md`.

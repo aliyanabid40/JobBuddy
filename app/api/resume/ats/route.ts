@@ -41,7 +41,6 @@ export async function GET() {
       .maybeSingle();
 
     const insights = await getResumeInsights(latestResume.id, user.id);
-
     if (!atsRow) {
       // If resume was uploaded recently (< 60s) and parsed, background Inngest may still be analyzing
       const ageMs = Date.now() - new Date(latestResume.created_at).getTime();
@@ -64,6 +63,7 @@ export async function GET() {
       score: {
         overall: atsRow.overall,
         breakdown: atsRow.breakdown,
+        detail: atsRow.detail ?? undefined,
         tips: atsRow.tips ?? [],
         analyzedAt: atsRow.created_at,
       },

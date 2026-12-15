@@ -303,6 +303,8 @@ export function classifyFailureReason(
         return "llm_failed";
       case "BROWSER_SESSION_FAILED":
       case "CAPTCHA_SESSION_EXPIRED":
+      case "BROWSER_AUTH_FAILED":
+      case "BROWSER_QUOTA_EXHAUSTED":
         return "session_expired";
       default:
         break;

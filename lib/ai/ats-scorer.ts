@@ -16,16 +16,25 @@ import {
   getGeminiApiKeys,
   getGeminiCandidateModels,
 } from "./gemini";
-import { extractResumeText } from "./resume-parser";
+import { extractResumeContent } from "./resume-parser";
 import { detectResumeInsights } from "./role-detect";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { AtsBreakdown, AtsScoreData } from "@/lib/mocks/ats";
+import type {
+  AtsBreakdown,
+  AtsScoreData,
+  AtsBreakdownDetail,
+  AtsCategoryDetail,
+  AtsDetailItem,
+  TargetRoleFit,
+} from "@/lib/mocks/ats";
 
 export interface AtsScoreOptions {
   /** Detected target role — makes keyword scoring role-aware. */
   targetRole?: string | null;
   /** Role-relevant keywords to reward when present in the resume. */
   targetKeywords?: string[];
+  /** Real hyperlinks extracted from the document (PDF/DOCX annotations). */
+  links?: string[];
 }
 
 /** Role/skills insights persisted for a resume (resume_insights table). */
@@ -36,6 +45,7 @@ export interface SavedResumeInsights {
   domains: string[];
   keywords: string[];
   suggestedKeywords: string[];
+  targetRoles: TargetRoleFit[];
 }
 
 const GeminiAtsResponseSchema = z.object({
@@ -65,12 +75,26 @@ function normalizeContactText(raw: string): string {
     .replace(/(?<=[a-z0-9])[ \t]+\.[ \t]+(?=[a-z0-9])/gi, "."); // "gmail . com" -> "gmail.com"
 }
 
-function computeRuleBasedParts(text: string): {
+interface RuleMeta {
+  wordCount: number;
+  hasExp: boolean;
+  hasEdu: boolean;
+  hasSkills: boolean;
+  hasSummaryOrProjects: boolean;
+  hasEmail: boolean;
+  hasPhone: boolean;
+  hasProfileLink: boolean;
+  bulletCount: number;
+  nonAsciiRatio: number;
+}
+
+function computeRuleBasedParts(text: string, links: string[] = []): {
   sections: number;
   length: number;
   contactInfo: number;
   formatting: number;
   fallbackTips: string[];
+  meta: RuleMeta;
 } {
   const lower = text.toLowerCase();
   const words = text.trim().split(/\s+/).filter(Boolean);
@@ -120,7 +144,9 @@ function computeRuleBasedParts(text: string): {
   // "Engineer @ Meta. Built ..." from being counted as a contact.
   const hasEmail = /[a-z0-9._%+-]+@[a-z0-9-]*[a-z][a-z0-9-]*\.[a-z]{2,}/i.test(contactText);
   const hasPhone = /(\+?\d[\d\s().-]{7,}\d)/.test(contactText);
-  const hasProfileLink = /(linkedin\s*\.\s*com|github\s*\.\s*com|https?:\/\/)/i.test(contactText);
+  const hasProfileLink =
+    /(linkedin\s*\.\s*com|github\s*\.\s*com|https?:\/\/)/i.test(contactText) ||
+    links.some((u) => /(linkedin|github)\.com|^https?:\/\//i.test(u));
 
   if (hasEmail) contactInfo += 6;
   else
@@ -154,7 +180,25 @@ function computeRuleBasedParts(text: string): {
     );
   }
 
-  return { sections, length, contactInfo, formatting, fallbackTips };
+  return {
+    sections,
+    length,
+    contactInfo,
+    formatting,
+    fallbackTips,
+    meta: {
+      wordCount,
+      hasExp,
+      hasEdu,
+      hasSkills,
+      hasSummaryOrProjects,
+      hasEmail,
+      hasPhone,
+      hasProfileLink,
+      bulletCount: bulletLines.length,
+      nonAsciiRatio,
+    },
+  };
 }
 
 function isRateLimitError(err: unknown): boolean {
@@ -166,6 +210,102 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Build the explainable per-category breakdown: what was earned/missed and how to fix it. */
+function buildBreakdownDetail(
+  rules: ReturnType<typeof computeRuleBasedParts>,
+  keywordsScore: number
+): AtsBreakdownDetail {
+  const { meta } = rules;
+  const item = (label: string, points: number, met: boolean, fix?: string): AtsDetailItem => ({
+    label,
+    points,
+    met,
+    fix,
+  });
+
+  const sections: AtsCategoryDetail = {
+    earned: rules.sections,
+    max: 20,
+    summary:
+      rules.sections >= 20 ? "All standard sections detected." : "Some standard ATS headings are missing.",
+    items: [
+      item("Experience section", 6, meta.hasExp, "Add a clearly labeled 'Experience' section."),
+      item("Education section", 5, meta.hasEdu, "Include an 'Education' section with degree and institution."),
+      item("Skills section", 5, meta.hasSkills, "Add a dedicated 'Skills' section with core competencies."),
+      item("Summary / Projects", 4, meta.hasSummaryOrProjects, "Add a Summary or Projects/Certifications section."),
+    ],
+  };
+
+  const len = rules.length;
+  const length: AtsCategoryDetail = {
+    earned: len,
+    max: 15,
+    summary:
+      len === 15
+        ? `Ideal length (${meta.wordCount} words).`
+        : meta.wordCount < 300
+          ? `Too short (${meta.wordCount} words). Aim for 300-1100 words.`
+          : `Too long (${meta.wordCount} words). Trim toward 300-1100 words.`,
+    items: [item(`Word count: ${meta.wordCount}`, len, len === 15, "Aim for 300-1100 words with measurable achievements.")],
+  };
+
+  const contactInfo: AtsCategoryDetail = {
+    earned: rules.contactInfo,
+    max: 15,
+    summary:
+      rules.contactInfo >= 15
+        ? "Email, phone and profile link all present."
+        : "A contact detail is missing from your header.",
+    items: [
+      item("Email address", 6, meta.hasEmail, "Add a plain-text email in your header (not inside an image)."),
+      item("Phone number", 5, meta.hasPhone, "Add a reachable phone number, e.g. +92 3XX XXXXXXX."),
+      item(
+        "LinkedIn / Portfolio URL",
+        4,
+        meta.hasProfileLink,
+        "Add a LinkedIn or portfolio URL as plain text so ATS can read it."
+      ),
+    ],
+  };
+
+  const formatting: AtsCategoryDetail = {
+    earned: rules.formatting,
+    max: 20,
+    summary:
+      rules.formatting >= 18
+        ? "Clean, well-structured formatting."
+        : "Improve bullets and keep formatting text-only.",
+    items: [
+      item(
+        `${meta.bulletCount} bullet points`,
+        6,
+        meta.bulletCount >= 5,
+        "Use clean bullet points for responsibilities and achievements."
+      ),
+      item("Clean characters", 4, meta.nonAsciiRatio < 0.05, "Avoid special glyphs/tables that confuse ATS parsers."),
+    ],
+  };
+
+  const keywords: AtsCategoryDetail = {
+    earned: keywordsScore,
+    max: 30,
+    summary:
+      keywordsScore >= 24
+        ? "Strong role-relevant keyword coverage."
+        : "Add more role-relevant keywords and quantified impact.",
+    items: [
+      item(
+        "Role keywords & measurable impact",
+        keywordsScore,
+        keywordsScore >= 24,
+        "Mirror exact keywords from your target roles and quantify results."
+      ),
+    ],
+  };
+
+  return { keywords, formatting, sections, length, contactInfo };
+}
+
 /**
  * Score a resume's raw text for ATS compatibility.
  */
@@ -173,7 +313,7 @@ export async function scoreResumeAts(
   resumeText: string,
   opts: AtsScoreOptions = {}
 ): Promise<AtsScoreData> {
-  const rules = computeRuleBasedParts(resumeText);
+  const rules = computeRuleBasedParts(resumeText, opts.links ?? []);
 
   let keywordsScore = Math.min(30, Math.round(
     (resumeText.trim().split(/\s+/).length >= 250 ? 18 : 12) +
@@ -273,6 +413,7 @@ ${resumeText.slice(0, 6000)}`;
   return {
     overall,
     breakdown,
+    detail: buildBreakdownDetail(rules, keywordsScore),
     tips,
     analyzedAt: new Date().toISOString(),
   };
@@ -307,7 +448,8 @@ export async function analyzeAndSaveResumeAts(
 
   const buffer = Buffer.from(await blob.arrayBuffer());
   const fileType = resumeRow.file_type === "docx" ? "docx" : "pdf";
-  const text = await extractResumeText(buffer, fileType);
+  const content = await extractResumeContent(buffer, fileType);
+  const text = content.text;
 
   // Detect role/skills so scoring becomes resume-aware.
   const insights = await detectResumeInsights(text);
@@ -315,6 +457,7 @@ export async function analyzeAndSaveResumeAts(
   const scoreData = await scoreResumeAts(text, {
     targetRole: insights.primaryRole,
     targetKeywords: insights.keywords,
+    links: content.links,
   });
 
   // Surface role-relevant missing keywords as the top actionable tip.
@@ -335,6 +478,7 @@ export async function analyzeAndSaveResumeAts(
         user_id: userId,
         overall: scoreData.overall,
         breakdown: scoreData.breakdown,
+        detail: scoreData.detail ?? null,
         tips: scoreData.tips,
       },
       { onConflict: "resume_id" }
@@ -358,6 +502,7 @@ export async function analyzeAndSaveResumeAts(
           domains: insights.domains,
           keywords: insights.keywords,
           suggested_keywords: insights.suggestedKeywords,
+          target_roles: insights.targetRoles,
           source: insights.source,
         },
         { onConflict: "resume_id" }
@@ -383,7 +528,7 @@ export async function getResumeInsights(
   const admin = createAdminClient();
   const { data } = await admin
     .from("resume_insights")
-    .select("primary_role, seniority, top_skills, domains, keywords, suggested_keywords")
+    .select("primary_role, seniority, top_skills, domains, keywords, suggested_keywords, target_roles")
     .eq("resume_id", resumeId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -400,5 +545,6 @@ export async function getResumeInsights(
     domains: asArray(data.domains),
     keywords: asArray(data.keywords),
     suggestedKeywords: asArray(data.suggested_keywords),
+    targetRoles: Array.isArray(data.target_roles) ? (data.target_roles as TargetRoleFit[]) : [],
   };
 }

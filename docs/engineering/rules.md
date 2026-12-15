@@ -1,9 +1,9 @@
 # rules.md — Rules for the AI Agent (Antigravity)
 
-Read PRD.md, Architecture.md and Action.md before doing anything. If a request conflicts with them, stop and ask.
+Read `../product/PRD.md`, `Architecture.md`, and `Action.md` before doing anything. If a request conflicts with them, stop and ask.
 
 ## Workflow
-1. Work on ONE phase at a time (see phases.md). Never start the next phase on your own.
+1. Work on ONE phase at a time (see `phases.md`). Never start the next phase on your own.
 2. Always produce a plan first (files to create/change, DB changes, env vars, risks) and wait for approval before big changes.
 3. After finishing: list what changed, manual steps for me (env keys, migrations), and how to test.
 4. Do not refactor or "improve" unrelated code.

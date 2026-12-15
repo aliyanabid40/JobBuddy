@@ -227,6 +227,11 @@ export function ProfileEditor({
   const isTabMissingRequired = (tab: ProfileSectionKey) =>
     (detailedCompleteness.missingFields ?? []).some((f) => f.tab === tab);
 
+  const isTabRecommending = (tab: ProfileSectionKey) =>
+    (detailedCompleteness.recommendedFields ?? []).some((f) => f.tab === tab);
+
+  const recommendedFields = detailedCompleteness.recommendedFields ?? [];
+
   const showFeedback = (text: string, type: "success" | "error" = "success") => {
     setFeedback({ text, type });
     setTimeout(() => setFeedback(null), 3500);
@@ -265,6 +270,10 @@ export function ProfileEditor({
       "rounded-xl text-xs",
       isFieldMissing(...aliases) && HIGHLIGHT_FIELD_CLASS
     );
+
+  /** Amber treatment for a non-blocking "recommended" field left blank. */
+  const RECOMMENDED_FIELD_CLASS =
+    "rounded-xl text-xs border-warning-border bg-warning-soft";
 
   // --- Handlers: Personal Info ---
   const handleSavePersonalInfo = async () => {
@@ -542,10 +551,8 @@ export function ProfileEditor({
       projects.forEach((proj, idx) => {
         if (!proj.title?.trim()) errs[`projects.${idx}.title`] = "Project title is required";
         if (!proj.description?.trim()) errs[`projects.${idx}.description`] = "Description is required";
-        if (!proj.url?.trim()) {
-          errs[`projects.${idx}.url`] = "URL is required";
-        } else if (!isValidUrl(proj.url)) {
-          errs[`projects.${idx}.url`] = "Valid URL is required (e.g. https://...)";
+        if (proj.url?.trim() && !isValidUrl(proj.url)) {
+          errs[`projects.${idx}.url`] = "Enter a valid URL (e.g. https://...) or leave blank";
         }
       });
     }
@@ -608,10 +615,8 @@ export function ProfileEditor({
         if (!cert.name?.trim()) errs[`certifications.${idx}.name`] = "Certification name is required";
         if (!cert.issuer?.trim()) errs[`certifications.${idx}.issuer`] = "Issuer is required";
         if (!cert.issue_date?.trim()) errs[`certifications.${idx}.issue_date`] = "Issue date is required";
-        if (!cert.credential_url?.trim()) {
-          errs[`certifications.${idx}.credential_url`] = "Credential URL is required";
-        } else if (!isValidUrl(cert.credential_url)) {
-          errs[`certifications.${idx}.credential_url`] = "Valid Credential URL is required (e.g. https://...)";
+        if (cert.credential_url?.trim() && !isValidUrl(cert.credential_url)) {
+          errs[`certifications.${idx}.credential_url`] = "Enter a valid URL (e.g. https://...) or leave blank";
         }
       });
     }
@@ -737,6 +742,44 @@ export function ProfileEditor({
         </div>
       )}
 
+      {/* Recommended (non-blocking) fields banner */}
+      {recommendedFields.length > 0 && (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-2xl border border-warning-border bg-warning-soft p-3.5"
+        >
+          <HugeiconsIcon
+            icon={Alert02Icon}
+            size={16}
+            className="mt-0.5 shrink-0 text-warning"
+          />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-warning">
+                Recommended (not required)
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Add these to strengthen your profile and improve job-match accuracy. You can still apply without them.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {recommendedFields.map((field, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setActiveTab(field.tab)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-warning-border bg-background/90 hover:bg-warning-soft px-2.5 py-1 text-xs font-medium text-foreground transition-all cursor-pointer shadow-xs"
+                >
+                  <span className="size-1.5 rounded-full bg-warning" />
+                  <span>{field.label}</span>
+                  <span className="text-[10px] text-muted-foreground">→</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Paused automated application */}
       {missingInfoApplication && missingLabels.length > 0 && (
         <div
@@ -807,6 +850,7 @@ export function ProfileEditor({
                 { value: "certifications" as const, label: "Certifications", icon: Certificate01Icon, isSection: true },
               ].map((tab) => {
                 const missing = isTabMissingRequired(tab.value);
+                const recommended = !missing && isTabRecommending(tab.value);
                 return (
                   <TabsTrigger
                     key={tab.value}
@@ -815,14 +859,19 @@ export function ProfileEditor({
                   >
                     <HugeiconsIcon icon={tab.icon} size={14} className="shrink-0" />
                     <span>{tab.label}</span>
-                    {missing && (
+                    {missing ? (
                       <span
                         className="text-destructive font-bold text-sm leading-none -mt-1"
                         title="Missing required fields"
                       >
                         *
                       </span>
-                    )}
+                    ) : recommended ? (
+                      <span
+                        className="size-1.5 rounded-full bg-warning"
+                        title="Recommended field missing"
+                      />
+                    ) : null}
                   </TabsTrigger>
                 );
               })}
@@ -1450,7 +1499,10 @@ export function ProfileEditor({
 
                       {/* URL */}
                       <div className="space-y-1.5">
-                        <Label className="text-xs font-semibold text-foreground">URL <span className="text-destructive">*</span></Label>
+                        <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                          URL
+                          <span className="text-[10px] font-medium text-warning">Recommended</span>
+                        </Label>
                         <Input
                           value={proj.url}
                           onChange={(e) => {
@@ -1458,7 +1510,10 @@ export function ProfileEditor({
                             clearError(`projects.${idx}.url`);
                           }}
                           placeholder="https://..."
-                          className={cn("rounded-xl text-xs bg-input-bg", errors[`projects.${idx}.url`] && "border-destructive focus-visible:ring-destructive/30")}
+                          className={cn(
+                            RECOMMENDED_FIELD_CLASS,
+                            errors[`projects.${idx}.url`] && "border-destructive focus-visible:ring-destructive/30"
+                          )}
                         />
                         {errors[`projects.${idx}.url`] && (
                           <p className="text-[10px] font-medium text-destructive">{errors[`projects.${idx}.url`]}</p>
@@ -1605,7 +1660,10 @@ export function ProfileEditor({
                         </div>
                       </div>
                       <div className="space-y-1.5">
-                        <Label className="text-xs font-semibold">Credential URL <span className="text-destructive">*</span></Label>
+                        <Label className="text-xs font-semibold flex items-center gap-1.5">
+                          Credential URL
+                          <span className="text-[10px] font-medium text-warning">Recommended</span>
+                        </Label>
                         <Input
                           value={cert.credential_url}
                           onChange={(e) => {
@@ -1613,7 +1671,10 @@ export function ProfileEditor({
                             clearError(`certifications.${idx}.credential_url`);
                           }}
                           placeholder="https://..."
-                          className={cn("rounded-xl text-xs bg-input-bg", errors[`certifications.${idx}.credential_url`] && "border-destructive focus-visible:ring-destructive/30")}
+                          className={cn(
+                            "rounded-xl text-xs border-warning-border bg-warning-soft",
+                            errors[`certifications.${idx}.credential_url`] && "border-destructive focus-visible:ring-destructive/30"
+                          )}
                         />
                         {errors[`certifications.${idx}.credential_url`] && (
                           <p className="text-[10px] font-medium text-destructive">{errors[`certifications.${idx}.credential_url`]}</p>

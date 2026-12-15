@@ -20,6 +20,7 @@ jest.mock("mammoth", () => ({
   __esModule: true,
   default: {
     extractRawText: jest.fn(),
+    convertToHtml: jest.fn(),
   },
 }));
 
@@ -41,6 +42,8 @@ import {
   extractUrlsFromText,
   normaliseUrl,
   parseResumeWithGemini,
+  reconcileLinks,
+  reconcileDates,
 } from "@/lib/ai/resume-parser";
 import { extractText, extractLinks } from "unpdf";
 import mammoth from "mammoth";
@@ -49,6 +52,7 @@ import { createGeminiClient } from "@/lib/ai/gemini";
 const mockExtractText = extractText as jest.Mock;
 const mockExtractLinks = extractLinks as jest.Mock;
 const mockMammothExtract = mammoth.extractRawText as jest.Mock;
+const mockMammothHtml = mammoth.convertToHtml as jest.Mock;
 const mockCreateGeminiClient = createGeminiClient as jest.Mock;
 
 // ─── Sample data ─────────────────────────────────────────────────────────────
@@ -231,6 +235,32 @@ describe("extractResumeContent", () => {
     const { links } = await extractResumeContent(Buffer.from("docx"), "docx");
     expect(links).toContain("https://github.com/johndoe/repo");
   });
+
+  it("captures DOCX hyperlink targets that never appear in the visible text", async () => {
+    // DOCX stores a hyperlink's address in the OOXML relationships, so the raw
+    // text only contains the label ("Live Demo"), never the URL. `convertToHtml`
+    // surfaces the real <a href="..."> targets.
+    mockMammothExtract.mockResolvedValueOnce({
+      value: "JobBuddy — AI Job Application Agent\n\nLinks: Live Demo | GitHub\n".padEnd(60, " "),
+    });
+    mockMammothHtml.mockResolvedValueOnce({
+      value:
+        '<p>Links: <a href="https://job-buddy-up2k.vercel.app/">Live Demo</a>' +
+        ' | <a href="https://github.com/johndoe/JobBuddy">GitHub</a></p>',
+    });
+    const { links } = await extractResumeContent(Buffer.from("docx"), "docx");
+    expect(links).toContain("https://job-buddy-up2k.vercel.app/");
+    expect(links).toContain("https://github.com/johndoe/JobBuddy");
+  });
+
+  it("still returns inline text URLs when DOCX HTML conversion fails", async () => {
+    mockMammothExtract.mockResolvedValueOnce({
+      value: "Portfolio: https://johndoe.dev — find me there.",
+    });
+    mockMammothHtml.mockRejectedValueOnce(new Error("malformed docx"));
+    const { links } = await extractResumeContent(Buffer.from("docx"), "docx");
+    expect(links).toContain("https://johndoe.dev");
+  });
 });
 
 describe("normaliseUrl", () => {
@@ -267,6 +297,206 @@ describe("extractUrlsFromText", () => {
 
   it("returns an empty array when no URL is present", () => {
     expect(extractUrlsFromText("just some plain resume text")).toEqual([]);
+  });
+});
+
+// ─── reconcileLinks Tests ───────────────────────────────────────────────────
+
+describe("reconcileLinks", () => {
+  const LINKS = [
+    "https://www.linkedin.com/in/johndoe/",
+    "https://github.com/johndoe",
+    "https://job-buddy-up2k.vercel.app/",
+    "https://github.com/johndoe/JobBuddy",
+    "https://cloakdata-ybih.vercel.app/",
+    "https://github.com/johndoe/CLOAKDATA",
+    "https://coursera.org/share/ABC123",
+  ];
+
+  it("fills blank project, certification and profile links from detected links", () => {
+    const payload = {
+      profile: { github_url: "", linkedin_url: "", website_url: "" },
+      projects: [
+        { title: "JobBuddy — AI Job Application Agent", description: "", url: "", github_url: "", technologies: [] },
+        { title: "CLOAKDATA — Synthetic Data Platform", description: "", url: "", github_url: "", technologies: [] },
+      ],
+      certifications: [
+        { name: "Microsoft AI Professional Certificate", issuer: "Coursera", credential_url: "" },
+      ],
+    };
+
+    reconcileLinks(payload, LINKS);
+
+    expect(payload.projects[0].url).toBe("https://job-buddy-up2k.vercel.app/");
+    expect(payload.projects[0].github_url).toBe("https://github.com/johndoe/JobBuddy");
+    expect(payload.projects[1].url).toBe("https://cloakdata-ybih.vercel.app/");
+    expect(payload.projects[1].github_url).toBe("https://github.com/johndoe/CLOAKDATA");
+    expect(payload.certifications[0].credential_url).toBe("https://coursera.org/share/ABC123");
+    expect(payload.profile.github_url).toBe("https://github.com/johndoe");
+    expect(payload.profile.linkedin_url).toBe("https://www.linkedin.com/in/johndoe/");
+    // A project's URL must never be promoted to the personal website.
+    expect(payload.profile.website_url).toBe("");
+  });
+
+  it("never overwrites a link the model already produced", () => {
+    const payload = {
+      projects: [
+        { title: "JobBuddy", description: "", url: "https://my-own-url.dev/", github_url: "", technologies: [] },
+      ],
+      certifications: [{ name: "Coursera cert", issuer: "Coursera", credential_url: "https://coursera.org/share/KEEP" }],
+    };
+
+    reconcileLinks(payload, LINKS);
+
+    expect(payload.projects[0].url).toBe("https://my-own-url.dev/");
+    expect(payload.certifications[0].credential_url).toBe("https://coursera.org/share/KEEP");
+  });
+
+  it("does nothing when no links were detected", () => {
+    const payload = { projects: [{ title: "JobBuddy", url: "", github_url: "" }] };
+    reconcileLinks(payload, []);
+    expect(payload.projects[0].url).toBe("");
+  });
+
+  it("falls back to document order for certifications with un-matchable names", () => {
+    // Titles/issuers carry no tokens that appear in the LinkedIn credential
+    // links, so positional pairing (same order as the resume) is used.
+    const payload = {
+      certifications: [
+        { name: "AI Kickoff Bootcamp", issuer: "GDG Wah", credential_url: "" },
+        { name: "Master Python with NumPy", issuer: "Udemy", credential_url: "" },
+      ],
+    };
+    const links = [
+      "https://www.linkedin.com/in/johndoe/details/certifications/",
+      "https://www.linkedin.com/in/johndoe/overlay/Certifications/730432584/treasury/",
+    ];
+
+    reconcileLinks(payload, links);
+
+    expect(payload.certifications[0].credential_url).toBe(links[0]);
+    expect(payload.certifications[1].credential_url).toBe(links[1]);
+  });
+
+  it("leaves credentials blank when the remaining link count does not line up", () => {
+    const payload = {
+      certifications: [{ name: "AI Kickoff Bootcamp", issuer: "GDG Wah", credential_url: "" }],
+    };
+    const links = [
+      "https://www.linkedin.com/in/johndoe/details/certifications/",
+      "https://www.linkedin.com/in/johndoe/overlay/Certifications/730432584/treasury/",
+    ];
+
+    reconcileLinks(payload, links);
+
+    expect(payload.certifications[0].credential_url).toBe("");
+  });
+
+  it("never assigns a project's live URL to a certification that shares a token", () => {
+    // "Data" inside the cert name also appears in the project URL
+    // "cloakdata-ybih.vercel.app"; the project link must stay with the project.
+    const payload = {
+      projects: [
+        { title: "CLOAKDATA — Synthetic Data Platform", description: "", url: "", github_url: "", technologies: [] },
+      ],
+      certifications: [
+        { name: "Master Python with NumPy for Data Science", issuer: "Udemy", credential_url: "" },
+      ],
+    };
+    const links = [
+      "https://cloakdata-ybih.vercel.app/",
+      "https://github.com/johndoe/CLOAKDATA",
+    ];
+
+    reconcileLinks(payload, links);
+
+    expect(payload.projects[0].url).toBe("https://cloakdata-ybih.vercel.app/");
+    expect(payload.certifications[0].credential_url).toBe("");
+  });
+});
+
+// ─── reconcileDates Tests ───────────────────────────────────────────────────
+
+describe("reconcileDates", () => {
+  it("fills a blank internship start/end date from the visible resume range", () => {
+    const payload = {
+      experiences: [
+        {
+          company: "CodeAlpha",
+          title: "Python Programming Intern",
+          start_date: "",
+          end_date: "",
+          is_current: false,
+        },
+      ],
+      educations: [],
+    };
+    const text = [
+      "Experience",
+      "Python Programming Intern",
+      "CodeAlpha",
+      "Jan 2021 - May 2025",
+    ].join("\n");
+
+    reconcileDates(payload, text);
+
+    expect(payload.experiences[0].start_date).toBe("Jan 2021");
+    expect(payload.experiences[0].end_date).toBe("May 2025");
+  });
+
+  it("never leaves an end_date without a start_date when both are visible", () => {
+    const payload = {
+      experiences: [
+        { company: "Acme", title: "Engineer", start_date: "", end_date: "", is_current: false },
+      ],
+      educations: [],
+    };
+    const text = "Engineer\nAcme\n2019 – 2020";
+
+    reconcileDates(payload, text);
+
+    expect(payload.experiences[0].start_date).toBe("2019");
+    expect(payload.experiences[0].end_date).toBe("2020");
+  });
+
+  it("marks an ongoing role as current and normalises seasons", () => {
+    const payload = {
+      experiences: [
+        { company: "Startup", title: "Intern", start_date: "", end_date: "", is_current: false },
+      ],
+      educations: [],
+    };
+    const text = "Intern\nStartup\nSummer 2024 - Present";
+
+    reconcileDates(payload, text);
+
+    expect(payload.experiences[0].start_date).toBe("Jun 2024");
+    expect(payload.experiences[0].end_date).toBe("Present");
+    expect(payload.experiences[0].is_current).toBe(true);
+  });
+
+  it("keeps a date the model already produced", () => {
+    const payload = {
+      experiences: [
+        { company: "Acme", title: "Engineer", start_date: "Mar 2018", end_date: "Present", is_current: true },
+      ],
+      educations: [],
+    };
+    const text = "Engineer\nAcme\nJan 2021 - May 2025";
+
+    reconcileDates(payload, text);
+
+    expect(payload.experiences[0].start_date).toBe("Mar 2018");
+    expect(payload.experiences[0].end_date).toBe("Present");
+  });
+
+  it("is a no-op when the text has no date ranges", () => {
+    const payload = {
+      experiences: [{ company: "Acme", title: "Engineer", start_date: "", end_date: "" }],
+      educations: [],
+    };
+    reconcileDates(payload, "Experience\nEngineer at Acme\nBuilt things.");
+    expect(payload.experiences[0].start_date).toBe("");
   });
 });
 

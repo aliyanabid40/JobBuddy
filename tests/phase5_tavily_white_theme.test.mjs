@@ -40,8 +40,8 @@ describe("Tavily Search API & Brave Removal Validation", () => {
     assert.ok(content.includes('TAVILY_API_KEY'), ".env.local must contain TAVILY_API_KEY");
   });
 
-  it("confirms docs/Architecture.md reflects Tavily", () => {
-    const archPath = path.resolve(process.cwd(), "docs/Architecture.md");
+  it("confirms docs/engineering/Architecture.md reflects Tavily", () => {
+    const archPath = path.resolve(process.cwd(), "docs/engineering/Architecture.md");
     const content = fs.readFileSync(archPath, "utf-8");
     assert.ok(content.includes('Tavily Search API'), "Architecture stack must reference Tavily Search API");
     assert.ok(content.includes('TAVILY_API_KEY'), "Architecture env vars must reference TAVILY_API_KEY");

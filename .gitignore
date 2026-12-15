@@ -196,3 +196,6 @@ vite.config.ts.timestamp-*
 
 # Cursor MCP config can contain secrets (e.g. access tokens) — never commit
 .cursor/mcp.json
+
+# Trae MCP config can contain secrets (e.g. access tokens) — never commit
+.trae/mcp.json

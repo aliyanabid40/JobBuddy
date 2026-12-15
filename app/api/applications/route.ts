@@ -25,7 +25,7 @@ import {
 import { resolveEffectivePlan } from "@/lib/stripe/client";
 import { ApplyStartEvent } from "@/lib/inngest/events";
 import { MATCH_THRESHOLD } from "@/config/match";
-import { checkUserProfileCompleteness } from "@/lib/profile/completeness";
+import { checkUserProfileCompleteness, APPLY_MIN_COMPLETENESS } from "@/lib/profile/completeness";
 import { applyStartEventId } from "@/lib/apply/eventIds";
 
 const CreateApplicationSchema = z.object({
@@ -254,12 +254,13 @@ export async function POST(request: Request) {
       );
     }
 
-    // Profile Completeness Gating: block AI apply if required fields are missing
+    // Profile Completeness Gating: block AI apply until required fields are
+    // present and the profile clears the apply threshold (currently 80%).
     const completeness = await checkUserProfileCompleteness(user.id);
-    if (!completeness.isComplete) {
+    if (!completeness.canApply) {
       return applicationErrorResponse(
         "PROFILE_INCOMPLETE",
-        "Please complete all required profile fields before starting an automatic application.",
+        `Please complete your profile (at least ${APPLY_MIN_COMPLETENESS}% with all required fields) before starting an automatic application.`,
         403,
         undefined,
         {

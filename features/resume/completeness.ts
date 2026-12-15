@@ -6,6 +6,7 @@
 export {
   REQUIRED_SECTIONS,
   OPTIONAL_SECTIONS,
+  APPLY_MIN_COMPLETENESS,
   isValidUrl,
   calculateDetailedCompleteness,
   calculateProfileCompleteness,

@@ -5,7 +5,7 @@ Mode: Plan first, then Build. One phase per conversation/agent.
 ## Prompt template (use for every phase)
 ```
 GOAL: <what to build>
-CONTEXT: Read /docs/PRD.md, Architecture.md, rules.md. We are in Phase <N>.
+CONTEXT: Read `../product/PRD.md`, `Architecture.md`, and `rules.md`. We are in Phase <N>.
 TOOLS/STACK: <only what this phase needs>
 UI/UX: <screens, components, behaviour>
 ACCESS RULES: <who can see/do what>
@@ -17,7 +17,7 @@ OUTPUT: plan first; then list files changed, manual steps, test steps.
 ## Phase 1 — Setup (do manually, saves tokens)
 - [ ] `npx create-next-app@latest jobbuddy` (TS, Tailwind, App Router)
 - [ ] `npx shadcn@latest init` then `npx shadcn@latest add --all`
-- [ ] Put `/docs/*.md` in repo
+- [ ] Put the project documentation in `/docs`
 - [ ] Create GitHub repo, push, connect CodeRabbit
 - [ ] `npm run dev` works
 

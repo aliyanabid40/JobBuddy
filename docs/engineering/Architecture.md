@@ -57,9 +57,12 @@ Billing: UI -> Stripe Checkout -> webhook /api/stripe/webhook -> subscriptions, 
     automation/adapters/{greenhouse,lever,workable,wellfound}.ts
     inngest/{client,functions}.ts
     stripe/{client,plans}.ts
-  middleware.ts (or proxy.ts)
+proxy.ts
 /supabase/migrations
-/docs  PRD.md Architecture.md rules.md phases.md Action.md
+/docs/product      PRD.md, DESIGN.md, PROJECT_OVERVIEW.md
+/docs/engineering  Architecture.md, rules.md, phases.md, Action.md
+/docs/automation   AI Apply plans, map, progress, and history
+/docs/archive      Superseded instructions, debug notes, and legacy history
 ```
 
 ## 4. Data Model (Postgres, all tables RLS = `user_id = auth.uid()`)

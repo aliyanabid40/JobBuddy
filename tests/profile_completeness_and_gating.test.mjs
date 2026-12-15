@@ -63,10 +63,19 @@ test("Profile Completeness Bug: 75% Certifications does NOT give 99% or 100%", (
   assert.equal(result.certifications, 75, "Certifications section should be 75% (3 of 4 fields)");
   // Weighted sum: 20 + 15 + 15 + 25 + 15 + 5 + (75 * 0.05 = 3.75) = 98.75 -> floor(98.75) = 98%
   assert.equal(result.overall, 98, "Overall must floor (98), not round to 99");
-  assert.equal(result.isComplete, false, "Profile must not be marked complete when certification credential_url is missing");
+  assert.equal(
+    result.isComplete,
+    true,
+    "A missing (recommended) credential_url must NOT block completeness"
+  );
+  assert.equal(result.canApply, true, "98% must clear the 80% apply threshold");
   assert.ok(
-    result.missingFields.some((f) => f.field === "credential_url" && f.section === "certifications"),
-    "missingFields must contain credential_url"
+    result.recommendedFields.some((f) => f.field === "credential_url" && f.section === "certifications"),
+    "missing credential_url must surface as a recommended (non-blocking) field"
+  );
+  assert.ok(
+    !result.missingFields.some((f) => f.field === "credential_url"),
+    "credential_url must NOT appear in blocking missingFields"
   );
 });
 
@@ -110,6 +119,7 @@ test("Config and Sections: Optional sections skipped if 0 items", () => {
   });
 
   assert.equal(result.isComplete, true, "Should be complete without optional sections if 0 items");
+  assert.equal(result.canApply, true, "A 100% profile clears the apply threshold");
   assert.equal(result.overall, 100, "Should be 100% when all required sections are 100%");
   assert.equal(result.missingFields.length, 0);
 });

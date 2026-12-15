@@ -1,13 +1,13 @@
 # AI APPLY — LIVE TRACKER
 
-Full history: `docs/AI_APPLY_HISTORY.md` (do not delete). Map: `AI_APPLY_MAP.md`.
+Full history: `AI_APPLY_HISTORY.md` (do not delete). Map: `AI_APPLY_MAP.md`.
 Do not redo a part marked done unless a real DRY_RUN proves it broken.
 
 # ROLE
 Fix ONLY the AI Apply flow. Do not touch resume parsing, job matching, or manual apply.
 
 # SESSION START
-1. Read root `AGENTS.md`. Before editing a route / page / config, read the matching guide in `node_modules/next/dist/docs/`.
+1. Read root `../../AGENTS.md`. Before editing a route / page / config, read the matching guide in `node_modules/next/dist/docs/`.
 2. Read this file + `AI_APPLY_MAP.md`. Do only the named part.
 
 # GROUND RULES

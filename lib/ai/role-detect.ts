@@ -35,7 +35,16 @@ export interface ResumeInsights {
   domains: string[];
   keywords: string[];
   suggestedKeywords: string[];
+  targetRoles: TargetRoleFit[];
   source: "ai" | "heuristic";
+}
+
+/** A best-fitting target role with how well the resume matches it. */
+export interface TargetRoleFit {
+  role: string;
+  fit: number;
+  matchedKeywords: string[];
+  missingKeywords: string[];
 }
 
 const GeminiInsightsSchema = z.object({
@@ -75,6 +84,10 @@ const ROLE_SIGNATURES: { role: string; cues: string[] }[] = [
   {
     role: "AI Engineer",
     cues: ["llm", "rag", "langchain", "openai", "embeddings", "vector database", "prompt engineering", "agents", "pinecone", "pgvector", "fine-tuning"],
+  },
+  {
+    role: "MLOps Engineer",
+    cues: ["mlops", "mlflow", "kubeflow", "model serving", "feature store", "model monitoring", "docker", "kubernetes", "ci/cd", "pytorch"],
   },
   {
     role: "Data Engineer",
@@ -185,9 +198,121 @@ export function suggestKeywordsForRole(
   return missing.slice(0, limit);
 }
 
+/** Coarse domain family per role, used to make ranking domain-aware. */
+const ROLE_FAMILY: Record<string, string> = {
+  "Frontend Engineer": "web",
+  "Full Stack Engineer": "web",
+  "Backend Engineer": "backend",
+  "Data Scientist": "data",
+  "Data Engineer": "data",
+  "Machine Learning Engineer": "ai_ml",
+  "AI Engineer": "ai_ml",
+  "MLOps Engineer": "ai_ml",
+  "DevOps Engineer": "devops_cloud",
+  "Mobile Engineer": "mobile",
+  "Software Engineer": "general",
+};
+
+/** How related two families are (1 = same domain, lower = less related). */
+const FAMILY_AFFINITY: Record<string, Record<string, number>> = {
+  ai_ml: { ai_ml: 1, data: 0.65, devops_cloud: 0.5, backend: 0.35 },
+  data: { data: 1, ai_ml: 0.65, devops_cloud: 0.45, backend: 0.35 },
+  web: { web: 1, backend: 0.7, mobile: 0.45, general: 0.5 },
+  backend: { backend: 1, web: 0.7, devops_cloud: 0.55, data: 0.35 },
+  devops_cloud: { devops_cloud: 1, backend: 0.5, ai_ml: 0.5, data: 0.4 },
+  mobile: { mobile: 1, web: 0.45 },
+  general: { general: 1 },
+};
+
+/** Regex hints mapping free-form role titles (e.g. "AI/ML Engineer") to a family. */
+const ROLE_FAMILY_HINTS: { pattern: RegExp; family: string }[] = [
+  { pattern: /\b(data scien|data analyst|analytics|business intelligence|\bbi\b)/, family: "data" },
+  { pattern: /\b(data engineer|etl|data warehouse|data platform)\b/, family: "data" },
+  { pattern: /\b(ai|ml|machine learning|deep learning|llm|nlp|computer vision)\b/, family: "ai_ml" },
+  { pattern: /\b(mlops|model ops)\b/, family: "ai_ml" },
+  { pattern: /\b(devops|sre|platform|cloud|infrastructure|site reliability)\b/, family: "devops_cloud" },
+  { pattern: /\b(front.?end|ui engineer)\b/, family: "web" },
+  { pattern: /\b(full.?stack|fullstack)\b/, family: "web" },
+  { pattern: /\b(back.?end|api engineer)\b/, family: "backend" },
+  { pattern: /\b(mobile|ios|android|flutter|react native)\b/, family: "mobile" },
+];
+
+/**
+ * Resolve a coarse domain family from a free-form role title. Handles labels
+ * that are not exact ROLE_FAMILY keys (e.g. "AI/ML Engineer") so domain-aware
+ * ranking is never silently disabled by an unexpected title.
+ */
+function familyForRole(role: string): string {
+  const direct = ROLE_FAMILY[role];
+  if (direct) return direct;
+  const lower = role.toLowerCase();
+  for (const hint of ROLE_FAMILY_HINTS) {
+    if (hint.pattern.test(lower)) return hint.family;
+  }
+  return "general";
+}
+
+function affinityFor(primaryRole: string, role: string): number {
+  const pf = familyForRole(primaryRole);
+  const rf = familyForRole(role);
+  if (pf === rf) return 1;
+  if (rf === "general") return 0.6;
+  return FAMILY_AFFINITY[pf]?.[rf] ?? 0.3;
+}
+
+/**
+ * Rank the best-fitting target roles for a resume. For each role signature we
+ * compute the share of its cues the resume already shows (fit %) and list the
+ * matched vs missing cues. When `primaryRole` is known, results are weighted by
+ * domain affinity so an AI/ML resume ranks AI/ML/MLOps roles above Frontend.
+ * Domain-agnostic: adapts to whatever field the resume belongs to.
+ */
+export function inferTargetRoles(
+  resumeText: string,
+  limit = 3,
+  primaryRole = ""
+): TargetRoleFit[] {
+  const scored = ROLE_SIGNATURES.map((signature) => {
+    const matched: string[] = [];
+    const missing: string[] = [];
+    for (const cue of signature.cues) {
+      if (textContainsTerm(resumeText, cue)) matched.push(cue);
+      else missing.push(cue);
+    }
+    const rawFit =
+      signature.cues.length > 0
+        ? Math.round((matched.length / signature.cues.length) * 100)
+        : 0;
+    return { role: signature.role, rawFit, matched, missing };
+  })
+    .filter((r) => {
+      if (r.matched.length >= 2) return true;
+      return (
+        primaryRole !== "" &&
+        familyForRole(r.role) === familyForRole(primaryRole) &&
+        r.matched.length >= 1
+      );
+    })
+    .map((r) => {
+      const affinity = primaryRole ? affinityFor(primaryRole, r.role) : 1;
+      const fit = Math.max(1, Math.round(r.rawFit * affinity));
+      return { ...r, fit, affinity };
+    })
+    .filter((r) => !primaryRole || r.affinity >= 0.5)
+    .sort((a, b) => b.fit - a.fit || b.matched.length - a.matched.length);
+
+  return scored.slice(0, limit).map((r) => ({
+    role: r.role,
+    fit: r.fit,
+    matchedKeywords: r.matched.slice(0, 8),
+    missingKeywords: r.missing.slice(0, 8),
+  }));
+}
+
 function buildHeuristicInsights(text: string): ResumeInsights {
   const signature = inferRoleFromText(text);
   const skills = detectSkillsFromText(text);
+  const targetRoles = inferTargetRoles(text, 3, signature.role);
   return {
     primaryRole: signature.role,
     seniority: normalizeSeniority(undefined, text),
@@ -195,6 +320,10 @@ function buildHeuristicInsights(text: string): ResumeInsights {
     domains: [signature.role],
     keywords: skills,
     suggestedKeywords: suggestKeywordsForRole(signature.role, text),
+    targetRoles:
+      targetRoles.length > 0
+        ? targetRoles
+        : [{ role: signature.role, fit: 50, matchedKeywords: skills.slice(0, 8), missingKeywords: [] }],
     source: "heuristic",
   };
 }
@@ -265,6 +394,7 @@ ${text.slice(0, 6000)}`;
               .map((s) => s.trim())
               .filter(Boolean)
               .slice(0, 15);
+            const aiTargetRoles = inferTargetRoles(text, 3, primaryRole);
 
             return {
               primaryRole,
@@ -273,6 +403,7 @@ ${text.slice(0, 6000)}`;
               domains: (parsed.domains ?? []).map((d) => d.trim()).filter(Boolean).slice(0, 6),
               keywords: (parsed.keywords ?? []).map((k) => k.trim()).filter(Boolean).slice(0, 30),
               suggestedKeywords: suggestKeywordsForRole(primaryRole, text),
+              targetRoles: aiTargetRoles.length > 0 ? aiTargetRoles : fallback.targetRoles,
               source: "ai",
             };
           } catch (err) {
