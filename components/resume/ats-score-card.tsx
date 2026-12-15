@@ -9,7 +9,7 @@ import * as React from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { RefreshCw, Gauge, AlertTriangle, FileCheck2, Loader2 } from "lucide-react";
+import { RefreshCw, Gauge, AlertTriangle, FileCheck2, Loader2, Target, Check, X } from "lucide-react";
 import { getAtsLabel, type AtsScoreData, type AtsInsights } from "@/lib/mocks/ats";
 
 interface AtsScoreCardProps {
@@ -19,6 +19,20 @@ interface AtsScoreCardProps {
   isAnalyzingExternal?: boolean;
   onReanalyze?: () => Promise<void> | void;
   error?: string | null;
+}
+
+function Chip({ value, tone }: { value: string; tone: "have" | "demand" | "focus" }) {
+  const cls =
+    tone === "have"
+      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+      : tone === "focus"
+        ? "border-accent/40 bg-accent/10 text-accent-text"
+        : "border-warning-border bg-warning-soft text-warning";
+  return (
+    <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${cls}`}>
+      {value}
+    </span>
+  );
 }
 
 export function AtsScoreCard({
@@ -36,6 +50,7 @@ export function AtsScoreCard({
   const [isAnalyzingLocal, setIsAnalyzingLocal] = React.useState(false);
   const [isInitialLoading, setIsInitialLoading] = React.useState(hasResume && initialScore === undefined);
   const [localError, setLocalError] = React.useState<string | null>(null);
+  const [openCategory, setOpenCategory] = React.useState<string | null>(null);
 
   const fetchAtsScore = React.useCallback(async (isPoll = false) => {
     if (!hasResume) {
@@ -138,11 +153,11 @@ export function AtsScoreCard({
 
   const breakdownRows = scoreData
     ? [
-        { label: "Keywords", value: scoreData.breakdown.keywords, max: 30 },
-        { label: "Formatting", value: scoreData.breakdown.formatting, max: 20 },
-        { label: "Sections", value: scoreData.breakdown.sections, max: 20 },
-        { label: "Length", value: scoreData.breakdown.length, max: 15 },
-        { label: "Contact Info", value: scoreData.breakdown.contactInfo, max: 15 },
+        { key: "keywords" as const, label: "Keywords", value: scoreData.breakdown.keywords, max: 30 },
+        { key: "formatting" as const, label: "Formatting", value: scoreData.breakdown.formatting, max: 20 },
+        { key: "sections" as const, label: "Sections", value: scoreData.breakdown.sections, max: 20 },
+        { key: "length" as const, label: "Length", value: scoreData.breakdown.length, max: 15 },
+        { key: "contactInfo" as const, label: "Contact Info", value: scoreData.breakdown.contactInfo, max: 15 },
       ]
     : [];
 
@@ -267,24 +282,81 @@ export function AtsScoreCard({
                 </div>
               </div>
 
-              {/* Breakdown Bars */}
+              {/* Breakdown Bars (expandable to show what is missing + how to fix) */}
               <div className="space-y-2.5">
-                {breakdownRows.map((row, i) => (
-                  <div key={row.label} className="space-y-1 animate-rise" style={{ animationDelay: `${i * 40}ms` }}>
-                    <div className="flex justify-between text-xs font-medium">
-                      <span className="text-foreground">{row.label}</span>
-                      <span className="text-muted-foreground tabular-nums">
-                        {row.value} / {row.max}
-                      </span>
+                {breakdownRows.map((row, i) => {
+                  const detail = scoreData.detail?.[row.key];
+                  const isOpen = openCategory === row.key;
+                  const missingCount = detail ? detail.items.filter((it) => !it.met).length : 0;
+                  return (
+                    <div key={row.label} className="space-y-1 animate-rise" style={{ animationDelay: `${i * 40}ms` }}>
+                      <button
+                        type="button"
+                        onClick={() => detail && setOpenCategory(isOpen ? null : row.key)}
+                        className={`w-full flex items-center justify-between text-xs font-medium ${
+                          detail ? "cursor-pointer" : "cursor-default"
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 text-foreground">
+                          {detail && (
+                            <span className={`text-[10px] transition-transform ${isOpen ? "rotate-90" : ""}`}>
+                              ▸
+                            </span>
+                          )}
+                          {row.label}
+                          {missingCount > 0 && !isOpen && (
+                            <span className="text-[10px] text-warning font-normal">({missingCount} missing)</span>
+                          )}
+                        </span>
+                        <span className="text-muted-foreground tabular-nums">
+                          {row.value} / {row.max}
+                        </span>
+                      </button>
+                      <div className="h-1.5 w-full rounded-full bg-progress-track overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-accent transition-all duration-300"
+                          style={{ width: `${Math.min(100, (row.value / row.max) * 100)}%` }}
+                        />
+                      </div>
+                      {detail && missingCount > 0 && !isOpen && (
+                        <ul className="mt-1.5 space-y-0.5">
+                          {detail.items.filter((it) => !it.met).map((it) => (
+                            <li key={it.label} className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                              <X className="mt-0.5 w-3 h-3 shrink-0 text-warning" />
+                              <span>
+                                <span className="font-medium text-foreground">{it.label}</span>
+                                {it.points > 0 && <span className="text-warning"> (worth {it.points} pts)</span>}
+                                {it.fix && <span> — {it.fix}</span>}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {isOpen && detail && (
+                        <div className="mt-1.5 space-y-1.5 rounded-xl border border-border bg-muted/30 p-2.5">
+                          {detail.items.map((it) => (
+                            <div key={it.label} className="flex items-start gap-2 text-[11px] leading-relaxed">
+                              <span className={`mt-0.5 shrink-0 ${it.met ? "text-emerald-500" : "text-warning"}`}>
+                                {it.met ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
+                              </span>
+                              <span className="flex-1">
+                                <span className={it.met ? "text-muted-foreground" : "text-foreground font-medium"}>
+                                  {it.label}
+                                </span>
+                                {!it.met && it.points > 0 && (
+                                  <span className="text-warning"> (worth {it.points} pts)</span>
+                                )}
+                                {!it.met && it.fix && (
+                                  <span className="block text-muted-foreground mt-0.5">{it.fix}</span>
+                                )}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-progress-track overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-accent transition-all duration-300"
-                        style={{ width: `${Math.min(100, (row.value / row.max) * 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -357,6 +429,62 @@ export function AtsScoreCard({
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Target Roles: best-fit roles with per-role gaps */}
+          {insights && insights.targetRoles && insights.targetRoles.length > 0 && (
+            <div className="mt-6 pt-5 border-t border-border space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Target className="w-3.5 h-3.5 text-accent-text" />
+                <h4 className="text-xs font-bold uppercase tracking-[0.14em] font-mono text-accent-text">
+                  Target Roles
+                </h4>
+                <span className="text-[11px] text-muted-foreground">
+                  Best-fit roles for this resume — and what each still needs
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {insights.targetRoles.slice(0, 3).map((tr) => {
+                  return (
+                    <div key={tr.role} className="rounded-xl border border-border bg-muted/30 p-3 space-y-2">
+                      <div className="flex w-full items-center justify-between gap-2 text-left">
+                        <span className="flex items-center gap-1 text-xs font-semibold text-foreground">
+                          {tr.role}
+                        </span>
+                        <span
+                          className={`text-sm font-extrabold tabular-nums ${
+                            tr.fit >= 70
+                              ? "text-emerald-500"
+                              : tr.fit >= 45
+                                ? "text-amber-500"
+                                : "text-rose-500"
+                          }`}
+                        >
+                          {tr.fit}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-progress-track overflow-hidden">
+                        <div className="h-full rounded-full bg-accent" style={{ width: `${tr.fit}%` }} />
+                      </div>
+                      <div className="space-y-1">
+                        {tr.missingKeywords.length > 0 ? (
+                          <>
+                            <p className="text-[10px] font-semibold text-warning">Add these to improve</p>
+                            <div className="flex flex-wrap gap-1">
+                              {tr.missingKeywords.slice(0, 6).map((kw) => (
+                                <Chip key={kw} value={kw} tone="focus" />
+                              ))}
+                            </div>
+                          </>
+                        ) : (
+                          <p className="text-[10px] text-emerald-500 font-medium">Strong match — no major gaps.</p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
           </>

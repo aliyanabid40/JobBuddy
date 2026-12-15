@@ -11,9 +11,52 @@ export interface AtsBreakdown {
   contactInfo: number; // 0-15
 }
 
+/** A single scored/missing signal inside a category. */
+export interface AtsDetailItem {
+  label: string;
+  points: number;
+  met: boolean;
+  fix?: string;
+}
+
+/** Explainable view of one breakdown category: why this score, what is missing. */
+export interface AtsCategoryDetail {
+  earned: number;
+  max: number;
+  summary: string;
+  items: AtsDetailItem[];
+}
+
+export interface AtsBreakdownDetail {
+  keywords: AtsCategoryDetail;
+  formatting: AtsCategoryDetail;
+  sections: AtsCategoryDetail;
+  length: AtsCategoryDetail;
+  contactInfo: AtsCategoryDetail;
+}
+
+/** One best-fitting target role with matched / missing keywords. */
+export interface TargetRoleFit {
+  role: string;
+  fit: number; // 0-100
+  matchedKeywords: string[];
+  missingKeywords: string[];
+}
+
+/** Per-role skill growth guidance (market-aware, cached per resume). */
+export interface RoleSkillGuidance {
+  role: string;
+  youHave: string[];
+  inDemand: string[];
+  focusNext: string[];
+  marketNote: string;
+  source: "ai" | "curated";
+}
+
 export interface AtsScoreData {
   overall: number; // 0-100
   breakdown: AtsBreakdown;
+  detail?: AtsBreakdownDetail;
   tips: string[];
   analyzedAt?: string;
 }
@@ -25,6 +68,8 @@ export interface AtsInsights {
   topSkills: string[];
   domains: string[];
   suggestedKeywords: string[];
+  targetRoles: TargetRoleFit[];
+  skillGuidance?: RoleSkillGuidance[];
 }
 
 export function getAtsLabel(score: number): {

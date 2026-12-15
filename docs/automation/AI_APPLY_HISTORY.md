@@ -1,6 +1,15 @@
+# AI APPLY HISTORY (pre-Part 0)
+
+Do not delete. Read only if a real run proves an old fix is broken.
+
+The text below is the working-instructions snapshot that lived in
+`../archive/AI_APPLY_PROGRESS.legacy.md` before Part 0 condensed the live tracker.
+
+---
+
 # AI APPLY: WORKING INSTRUCTIONS + PROGRESS
 
-(Old long history is kept in Old_md_files/AI_APPLY_PROGRESS.md. Do not delete it.
+(Old long history is kept in `../archive/AI_APPLY_PROGRESS.legacy.md`. Do not delete it.
 Read it only if a real run proves an old fix is broken.)
 
 # ROLE
@@ -59,7 +68,8 @@ E. No end-to-end real DRY_RUN has been shown to pass on Workable,
      whether each column/table exists (failure_reason, filled_fields,
      step-state columns). Report missing ones. Do NOT apply anything.
    - Tables used by the flow (job_applications, application_runs,
-     application_events, jobs_cache, profiles, ...): exact columns,
+     application_events, jobs_cache, profiles, resumes,
+     application_answers, user_saved_answers, ...): exact columns,
      types, nullable, RLS on/off, sample row (mask personal data), and
      resume storage bucket + path pattern.
    - Which Supabase client (anon vs service-role) each Inngest step uses
@@ -115,7 +125,7 @@ risky.
 
 ---
 
-# STATUS (update after every part; keep short)
+# STATUS (snapshot at Part 0 start)
 
 Tests: `npm test` | Types: `npx tsc --noEmit` | Last known: 362/362 pass (source-inspection heavy)
 

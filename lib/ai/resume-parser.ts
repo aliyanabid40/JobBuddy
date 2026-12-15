@@ -97,7 +97,22 @@ export async function extractResumeContent(
         `DOCX text extraction returned too little text (${trimmed.length} chars). The file may be corrupted.`
       );
     }
-    return { text: trimmed, links: extractUrlsFromText(trimmed) };
+
+    // `extractRawText` returns only the visible display text ("Live Demo",
+    // "GitHub", "[Credential]") and silently drops every hyperlink target, so
+    // project and certification URLs are lost. DOCX hyperlinks live in the
+    // OOXML relationships (word/_rels/document.xml.rels); converting to HTML
+    // surfaces the real `<a href="...">` targets, which are harvested here
+    // (best-effort — a malformed file must not fail the parse).
+    let htmlLinks: string[] = [];
+    try {
+      const html = await mammoth.convertToHtml({ buffer });
+      htmlLinks = Array.from((html.value ?? "").matchAll(/href="([^"]+)"/g), (m) => m[1]);
+    } catch {
+      htmlLinks = [];
+    }
+
+    return { text: trimmed, links: mergeLinks(htmlLinks, extractUrlsFromText(trimmed)) };
   }
 
   throw new Error(`Unsupported file type: ${fileType}. Only PDF and DOCX are supported.`);
@@ -117,7 +132,7 @@ export async function extractResumeText(
 
 /** Matches absolute (http/https/www) and bare-domain URLs inside visible text. */
 const URL_PATTERN =
-  /(?:https?:\/\/|www\.)[^\s<>()"'`]+|\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.(?:com|net|org|io|dev|me|app|ai|co|xyz|tech|gg|sh|id|info|site|online|page|live|link|store|blog)(?:\/[^\s<>()"'`]*)?/gi;
+  /(?<![\w@])(?:(?:https?:\/\/|www\.)[^\s<>()"'`]+|\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.(?:com|net|org|io|dev|me|app|ai|co|xyz|tech|gg|sh|id|info|site|online|page|live|link|store|blog)(?:\/[^\s<>()"'`]*)?)/gi;
 
 /** Pulls URL-like substrings out of plain text (trailing punctuation stripped). */
 export function extractUrlsFromText(text: string): string[] {
@@ -168,6 +183,265 @@ function mergeLinks(...groups: string[][]): string[] {
   return out;
 }
 
+/** Lowercased alphanumeric tokens (length >= 3) gathered from any mix of strings / arrays. */
+function tokenize(...values: unknown[]): Set<string> {
+  const tokens = new Set<string>();
+  const add = (value: unknown) => {
+    if (typeof value !== "string") return;
+    for (const token of value.toLowerCase().split(/[^a-z0-9]+/)) {
+      if (token.length >= 3) tokens.add(token);
+    }
+  };
+  for (const value of values) {
+    if (Array.isArray(value)) value.forEach(add);
+    else add(value);
+  }
+  return tokens;
+}
+
+/** Best unused link whose host + path overlap `tokens` the most (null when nothing matches). */
+function bestLink(
+  links: string[],
+  used: Set<string>,
+  tokens: Set<string>,
+  accept: (url: string) => boolean
+): string | null {
+  let best: string | null = null;
+  let bestScore = 0;
+  for (const link of links) {
+    if (used.has(link) || !accept(link)) continue;
+    const haystack = link.toLowerCase();
+    let score = 0;
+    for (const token of tokens) if (haystack.includes(token)) score++;
+    if (score > bestScore) {
+      bestScore = score;
+      best = link;
+    }
+  }
+  return bestScore > 0 ? best : null;
+}
+
+const isRepoLink = (url: string) => /^https?:\/\/(www\.)?github\.com\/[^/]+\/[^/]+/i.test(url);
+const isGithubRoot = (url: string) => /^https?:\/\/(www\.)?github\.com\/[^/]+\/?$/i.test(url);
+const isLinkedinRoot = (url: string) => /^https?:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[^/]+\/?$/i.test(url);
+/** Known certificate / course providers and LinkedIn credential deep links. */
+const isCredentialLink = (url: string) =>
+  /(coursera|credly|udemy|edx|udacity|datacamp|simplilearn|greatlearning|nptel|hackerrank|freecodecamp|pluralsight)\./i.test(
+    url
+  ) || /linkedin\.com\/.*(details\/certifications|overlay\/certifications)/i.test(url);
+
+/**
+ * Deterministically attaches the real detected hyperlinks to any project,
+ * certification or profile link the model left blank.
+ *
+ * Resume text almost always shows a label ("Live Demo", "GitHub",
+ * "[Credential]") instead of the URL — the address only exists in the PDF
+ * annotation layer / DOCX relationships. Passing those links to the model
+ * usually works, but this pass guarantees nothing is silently dropped.
+ * Only blank fields are filled, so a value the model already produced is kept.
+ */
+export function reconcileLinks(payload: unknown, links: string[]): void {
+  if (typeof payload !== "object" || payload === null) return;
+  if (!Array.isArray(links) || links.length === 0) return;
+
+  const obj = payload as Record<string, unknown>;
+  const used = new Set<string>();
+  const isBlank = (value: unknown) => normaliseUrl(typeof value === "string" ? value : "") === "";
+
+  if (Array.isArray(obj.projects)) {
+    for (const entry of obj.projects) {
+      if (typeof entry !== "object" || entry === null) continue;
+      const project = entry as Record<string, unknown>;
+      const tokens = tokenize(project.title, project.description, project.technologies);
+      if (tokens.size === 0) continue;
+
+      if (isBlank(project.github_url)) {
+        const repo = bestLink(links, used, tokens, isRepoLink);
+        if (repo) {
+          project.github_url = repo;
+          used.add(repo);
+        }
+      }
+      if (isBlank(project.url)) {
+        // A project's live link is any detected link that is not a repository.
+        const demo = bestLink(links, used, tokens, (url) => !isRepoLink(url));
+        if (demo) {
+          project.url = demo;
+          used.add(demo);
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(obj.certifications)) {
+    const stillBlank: Record<string, unknown>[] = [];
+    for (const entry of obj.certifications) {
+      if (typeof entry !== "object" || entry === null) continue;
+      const cert = entry as Record<string, unknown>;
+      if (!isBlank(cert.credential_url)) continue;
+      const tokens = tokenize(cert.name, cert.issuer);
+      // A credential URL only ever lives on a known course/cert provider
+      // (Udemy, Coursera, LinkedIn credentials…). Restricting the candidate
+      // set here stops a project's live/portfolio URL from being grabbed just
+      // because the cert name shares a token (e.g. "Data" inside "cloakdata").
+      const hit = tokens.size > 0 ? bestLink(links, used, tokens, isCredentialLink) : null;
+      if (hit) {
+        cert.credential_url = hit;
+        used.add(hit);
+      } else {
+        stillBlank.push(cert);
+      }
+    }
+
+    // Resumes list certifications in the same order as their links, so when the
+    // remaining credential links and the still-blank entries line up one-to-one,
+    // pair them positionally (title/issuer carry no usable link tokens).
+    const remaining = links.filter((url) => !used.has(url) && isCredentialLink(url));
+    if (stillBlank.length > 0 && stillBlank.length === remaining.length) {
+      stillBlank.forEach((cert, index) => {
+        cert.credential_url = remaining[index];
+        used.add(remaining[index]);
+      });
+    }
+  }
+
+  if (typeof obj.profile === "object" && obj.profile !== null) {
+    const profile = obj.profile as Record<string, unknown>;
+    const roots: Array<[string, (url: string) => boolean]> = [
+      ["github_url", isGithubRoot],
+      ["linkedin_url", isLinkedinRoot],
+    ];
+    for (const [key, accept] of roots) {
+      if (!isBlank(profile[key])) continue;
+      const hit = links.find((link) => !used.has(link) && accept(link));
+      if (!hit) continue;
+      profile[key] = hit;
+      used.add(hit);
+    }
+  }
+}
+
+const MONTH_NAMES =
+  "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*";
+const SEASON_NAMES = "(?:spring|summer|fall|autumn|winter)";
+/** A single date endpoint: month+year, season+year, 4-digit year, or numeric MM/YYYY. */
+const DATE_TOKEN = `(?:(?:${MONTH_NAMES}\\.?\\s+|${SEASON_NAMES}\\s+)?\\d{4}|(?:0?[1-9]|1[0-2])[/-]\\d{4})`;
+const PRESENT_WORDS = "(?:present|current|now|ongoing|till\\s+date|to\\s+date)";
+const DATE_RANGE_SOURCE = `(${DATE_TOKEN})\\s*(?:[-\\u2013\\u2014]|to)\\s*(${DATE_TOKEN}|${PRESENT_WORDS})`;
+
+const SEASON_MONTHS: Record<string, string> = {
+  spring: "Mar",
+  summer: "Jun",
+  fall: "Sep",
+  autumn: "Sep",
+  winter: "Dec",
+};
+
+/** Maps a season (Summer 2024 → Jun 2024) to a concrete month; other tokens pass through. */
+function normaliseDateToken(raw: string): string {
+  const v = raw.trim().replace(/\.$/, "");
+  const season = v.match(/^(spring|summer|fall|autumn|winter)\s+(\d{4})$/i);
+  if (season) return `${SEASON_MONTHS[season[1].toLowerCase()]} ${season[2]}`;
+  return v;
+}
+
+interface ExtractedDateRange {
+  start: string;
+  end: string;
+  isCurrent: boolean;
+  context: string;
+}
+
+/** Finds every "<date> - <date|Present>" range with a window of surrounding text. */
+function extractDateRanges(text: string): ExtractedDateRange[] {
+  if (!text) return [];
+  const re = new RegExp(DATE_RANGE_SOURCE, "gi");
+  const out: ExtractedDateRange[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index === re.lastIndex) re.lastIndex++;
+    const isCurrent = new RegExp(`^${PRESENT_WORDS}$`, "i").test(m[2].trim());
+    out.push({
+      start: normaliseDateToken(m[1]),
+      end: isCurrent ? "Present" : normaliseDateToken(m[2]),
+      isCurrent,
+      context: text
+        .slice(Math.max(0, m.index - 180), m.index + m[0].length + 60)
+        .toLowerCase(),
+    });
+  }
+  return out;
+}
+
+function applyDateRange(entry: Record<string, unknown>, range: ExtractedDateRange): void {
+  if (!String(entry.start_date ?? "").trim()) entry.start_date = range.start;
+  if (!String(entry.end_date ?? "").trim()) entry.end_date = range.end;
+  if (range.isCurrent) entry.is_current = true;
+}
+
+/**
+ * Fills blank start/end dates on experiences and educations from real date ranges
+ * found in the resume text. Gemini occasionally drops (or reformats) a range that
+ * is plainly visible, so this deterministic pass guarantees an internship/job that
+ * shows "Jan 2021 – May 2025" on the page never comes back as "missing" dates.
+ * Ranges are matched to entries by surrounding-text overlap, then — like
+ * `reconcileLinks` — paired positionally when the counts line up.
+ */
+export function reconcileDates(payload: unknown, resumeText: string): void {
+  if (typeof payload !== "object" || payload === null) return;
+  if (!resumeText || !resumeText.trim()) return;
+
+  const ranges = extractDateRanges(resumeText);
+  if (ranges.length === 0) return;
+
+  const obj = payload as Record<string, unknown>;
+  const sections: Array<[unknown, (e: Record<string, unknown>) => Set<string>]> = [
+    [obj.experiences, (e) => tokenize(e.company, e.title)],
+    [obj.educations, (e) => tokenize(e.institution, e.degree, e.field_of_study)],
+  ];
+
+  for (const [list, tokensFor] of sections) {
+    if (!Array.isArray(list)) continue;
+    const used = new Set<number>();
+    const pending: Array<{ entry: Record<string, unknown>; tokens: Set<string> }> = [];
+
+    for (const raw of list) {
+      if (typeof raw !== "object" || raw === null) continue;
+      const entry = raw as Record<string, unknown>;
+      if (String(entry.start_date ?? "").trim()) continue;
+      pending.push({ entry, tokens: tokensFor(entry) });
+    }
+    if (pending.length === 0) continue;
+
+    for (const p of pending) {
+      let best = -1;
+      let bestScore = 0;
+      ranges.forEach((r, i) => {
+        if (used.has(i)) return;
+        let score = 0;
+        for (const t of p.tokens) if (r.context.includes(t)) score++;
+        if (score > bestScore) {
+          bestScore = score;
+          best = i;
+        }
+      });
+      if (best >= 0) {
+        applyDateRange(p.entry, ranges[best]);
+        used.add(best);
+      }
+    }
+
+    const stillPending = pending.filter((p) => !String(p.entry.start_date ?? "").trim());
+    const remaining = ranges.map((_, i) => i).filter((i) => !used.has(i));
+    if (stillPending.length > 0 && stillPending.length === remaining.length) {
+      stillPending.forEach((p, idx) => {
+        applyDateRange(p.entry, ranges[remaining[idx]]);
+        used.add(remaining[idx]);
+      });
+    }
+  }
+}
+
 /**
  * JSON schema string used in the Gemini system instruction.
  * Explicitly typed as a JSON Schema-like format to enforce strict JSON output mode.
@@ -181,7 +455,7 @@ STRICT RULES:
 3. Every array field that has no data must be an empty array [], never null or undefined.
 4. For profile object, extract: full_name, email, phone, location, github_url, linkedin_url, website_url, and a professional summary paragraph.
 5. For skills array: each entry has "name" (non-empty string, the skill name) and "category" (e.g. "Languages", "Frontend", "Backend", "DevOps", "Databases", "Tools", "Soft Skills").
-6. For experiences array: each entry has company (non-empty), title (non-empty), location, start_date (e.g. "Jan 2022"), end_date (e.g. "Present" or "Dec 2023"), is_current (true if "Present" or "Current"), description, and responsibilities (array of individual bullet point strings).
+6. For experiences array: each entry has company (non-empty), title (non-empty), location, start_date, end_date, is_current, description, and responsibilities (array of individual bullet point strings). DATES ARE MANDATORY AND OFTEN VISIBLE: resumes almost always print a date range right next to (or under) each role, e.g. "Jan 2021 – May 2025", "2020 - Present" or "06/2022 - 05/2024". Read that range and copy BOTH endpoints. Every entry that shows an end date also shows a start date — never return an entry with an end_date but an empty start_date. Use "Present" only for a still-ongoing role (is_current = true). Keep the month+year exactly as written (do not abbreviate or expand the month style used elsewhere).
 7. For educations array: each entry has institution (non-empty), degree, field_of_study, start_date, end_date, gpa.
 8. For projects array: each entry has title (non-empty), description, url, github_url, and technologies (array of technology name strings).
 9. For certifications array: each entry has name (non-empty), issuer, issue_date, expiration_date, credential_url.
@@ -405,6 +679,14 @@ export async function parseResumeWithGemini(
 
         // Normalise field variants before Zod validation
         const normalised = normaliseResumePayload(jsonResult);
+
+        // Guarantee detected hyperlinks are never dropped: fill any link field
+        // the model left blank from the real PDF/DOCX link list.
+        reconcileLinks(normalised, detectedLinks);
+
+        // Guarantee visible date ranges are never dropped: fill any blank
+        // experience/education date the model missed from the resume text.
+        reconcileDates(normalised, resumeText);
 
         const parsed = ParsedResumeSchema.safeParse(normalised);
         if (!parsed.success) {

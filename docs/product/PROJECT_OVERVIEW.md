@@ -8,56 +8,29 @@ JobBuddy is an AI-powered job discovery and autonomous job application platform 
 
 ```text
 jobbuddy/
-├── app/                          # Next.js App Router pages, layouts, and API routes
-│   ├── (auth)/                   # Authentication pages (login, signup, forgot/reset password, check-email)
-│   ├── api/                      # REST & webhook API route handlers
-│   │   ├── applications/         # Application CRUD, credits, answers, cancel, captcha-resume, session, suggest
-│   │   ├── apply/                # Legacy /api/apply alias & status polling endpoint
-│   │   ├── inngest/              # Inngest serve endpoint (GET, POST, PUT)
-│   │   ├── jobs/                 # Job helpers (e.g. [id]/location geocoding endpoint)
-│   │   ├── logo/                 # Company logo resolver endpoint
-│   │   └── user/                 # User saved-answers endpoints
-│   ├── auth/callback/            # Supabase OAuth / email auth callback route
-│   ├── dashboard/                # Authenticated dashboard pages (overview, jobs, applications, profile, resume, billing, settings)
-│   ├── globals.css
-│   ├── layout.tsx
-│   └── page.tsx                  # Landing / root entry page
-├── components/                   # React UI components
-│   ├── applications/             # Application board, details drawer, Browserbase session actions, missing-info dialog
-│   ├── auth/                     # Auth forms, Google button, password strength meter, layout
-│   ├── dashboard/                # Sidebar, header, credits widget, overview, onboarding dialog
-│   ├── dev/                      # Dev-only overflow audit tool
-│   ├── jobs/                     # Jobs dashboard, job row, apply dialog, platform selector, company logo, location map dialog
-│   ├── profile/                  # Profile editor, completeness card/ring, saved answers manager
-│   ├── resume/                   # Resume upload & list UI
-│   └── ui/                       # Reusable shadcn / Base UI primitives
-├── features/                     # Next.js Server Actions & domain feature modules
-│   ├── auth/actions.ts
-│   ├── jobs/actions.ts
-│   └── resume/                   # Resume upload/parse actions, schema, completeness calculator
-├── lib/                          # Core business logic, AI, automation, and DB helpers
-│   ├── ai/                       # Gemini client/failover, resume parser, field mapper
-│   ├── applications/             # Credits, plans, state machine, progress display, Browserbase URL/session helpers
-│   ├── automation/               # Browserbase + Stagehand browser automation, ATS adapters, form filler, page classifier
-│   │   └── adapters/             # Platform-specific URL & selector adapters (Greenhouse, Lever, Workable, Wellfound)
-│   ├── inngest/                  # Inngest client, typed event schemas, background workflow functions, run guards
-│   ├── jobs/                     # Tavily search client, query builder/parser, normalizer, match scorer, DB cache, geocoding, URL liveness preflight
-│   ├── logo/                     # Company logo resolution & letter-avatar fallback
-│   ├── supabase/                 # Supabase browser, server (SSR), and admin (service role) clients
-│   ├── text/                     # Smart text utilities
-│   ├── automation-types.ts       # Shared automation TypeScript types
-│   └── routes.ts                 # Centralized route constants
-├── src/
-│   ├── agents/aiApplyGraph.ts    # LangGraph state-machine orchestration for AI Apply
-│   └── lib/jobs/tavily.ts
-├── supabase/migrations/          # Incremental PostgreSQL schema & RLS migrations (001–028)
-├── scripts/                      # Maintenance scripts (e.g., closeStaleSessions.ts)
-├── tests/                        # Node.js built-in test runner suites (`npm test`)
-├── __tests__/                    # Jest + React Testing Library UI/unit tests (`npm run test:jest`)
-├── docs/                         # PRD, Architecture, phases, rules, action notes
-├── middleware.ts                 # Auth session refresh & route protection
-├── next.config.ts
-└── package.json
+|-- app/                           # Next.js routes, pages, layouts, and API handlers
+|-- components/                    # Feature UI and shared UI primitives
+|-- config/                        # Application configuration
+|-- features/                      # Feature actions, schemas, and domain logic
+|-- hooks/                         # Shared React hooks
+|-- lib/                           # AI, automation, jobs, auth, and service logic
+|-- public/                        # Static assets and logos
+|-- scripts/                       # Development and maintenance scripts
+|-- src/                           # Agent graph and source modules
+|-- supabase/
+|   `-- migrations/                # Database schema and RLS migrations
+|-- tests/                         # Node.js test-runner suites
+|-- __tests__/                     # Jest and React Testing Library suites
+|-- docs/
+|   |-- product/                   # PRD, design, and project overview
+|   |-- engineering/               # Architecture, rules, phases, execution guide
+|   |-- automation/                # AI Apply plan, map, progress, and history
+|   `-- archive/                   # Legacy instructions and debug notes
+|-- AGENTS.md                      # Repository-wide coding instructions
+|-- proxy.ts                       # Auth session refresh and route protection
+|-- next.config.ts                 # Next.js configuration
+|-- package.json                   # Scripts and dependencies
+`-- tsconfig.json                  # TypeScript configuration
 ```
 
 ---

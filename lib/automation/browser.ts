@@ -146,7 +146,15 @@ async function getBrowserbase() {
 }
 
 async function getStagehandDeps() {
-  const { Stagehand, browserbase } = await import("@browserbasehq/stagehand");
+  // Keep this a runtime-only import. Stagehand's bundle contains
+  // `new URL("../", import.meta.url)` (extension asset paths), which Turbopack
+  // mis-reads as a module asset reference and fails to resolve with
+  // "Module not found: Can't resolve '../'" (vercel/next.js#100227). The
+  // `webpackIgnore` magic comment makes Turbopack skip bundling this import
+  // and leaves the native `import()` for Node to resolve at runtime.
+  const { Stagehand, browserbase } = await import(
+    /* webpackIgnore: true */ "@browserbasehq/stagehand"
+  );
   return { Stagehand, browserbase };
 }
 

@@ -70,8 +70,8 @@ export default async function DashboardPage() {
     certifications: certRes.data ?? [],
   });
 
-  // Profile Gating: redirect to profile if any required field is missing
-  if (!completeness.isComplete) {
+  // Profile Gating: redirect to profile until the apply threshold is met
+  if (!completeness.canApply) {
     redirect("/dashboard/profile");
   }
 

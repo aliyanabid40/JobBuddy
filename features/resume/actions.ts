@@ -174,9 +174,12 @@ export async function uploadAndParseResume(formData: FormData): Promise<ActionRe
       email: parsedData.profile.email || user.email || undefined,
       phone: parsedData.profile.phone || undefined,
       location: parsedData.profile.location || undefined,
-      github_url: parsedData.profile.github_url || undefined,
-      linkedin_url: parsedData.profile.linkedin_url || undefined,
-      website_url: parsedData.profile.website_url || undefined,
+      // Overwritten with the fresh parse result (even when empty) so a stale or
+      // wrong value from a previous upload (e.g. a project URL stored as the
+      // personal website) cannot linger in the database.
+      github_url: parsedData.profile.github_url,
+      linkedin_url: parsedData.profile.linkedin_url,
+      website_url: parsedData.profile.website_url,
       summary: parsedData.profile.summary || undefined,
       onboarding_done: true,
       updated_at: new Date().toISOString(),
@@ -598,8 +601,8 @@ export async function saveProjects(projects: unknown): Promise<ActionResult<{ su
         if (!p.description?.trim()) {
           return { ok: false, error: `Project ${idx + 1}: Description is required.` };
         }
-        if (!p.url?.trim() || !isValidUrl(p.url)) {
-          return { ok: false, error: `Project ${idx + 1}: A valid URL (e.g. https://...) is required.` };
+        if (p.url?.trim() && !isValidUrl(p.url)) {
+          return { ok: false, error: `Project ${idx + 1}: Enter a valid URL (e.g. https://...) or leave it blank.` };
         }
       }
 
@@ -653,8 +656,8 @@ export async function saveCertifications(certifications: unknown): Promise<Actio
         if (!c.issue_date?.trim()) {
           return { ok: false, error: `Certification ${idx + 1}: Issue date is required.` };
         }
-        if (!c.credential_url?.trim() || !isValidUrl(c.credential_url)) {
-          return { ok: false, error: `Certification ${idx + 1}: A valid Credential URL (e.g. https://...) is required.` };
+        if (c.credential_url?.trim() && !isValidUrl(c.credential_url)) {
+          return { ok: false, error: `Certification ${idx + 1}: Enter a valid Credential URL (e.g. https://...) or leave it blank.` };
         }
       }
 

@@ -361,23 +361,28 @@ const applyRun = inngest.createFunction(
           await releaseApplyBrowserSession(state.browserbase_session_id);
           throw new Error("The application information wait ended without a valid answer.");
         }
+        // Resume on the SAME page instead of restarting from `prepare`: the run
+        // already opened, resolved, scanned and mapped. Wiping scanned_fields /
+        // active_page_url or resetting current_step to "prepare" would make
+        // routeAfter send "open" and re-run open -> resolve -> scan -> map (a
+        // full restart that re-provisions a browser session and re-pauses). The
+        // fresh saved_answers are re-mapped onto the scanned fields inside fill.
         const resumePatch = {
           saved_answers: await loadSavedAnswers(userId),
           pause_kind: "none" as const,
           status: "running" as const,
-          current_step: "prepare" as const,
-          page_class: null,
-          active_page_url: null,
-          scanned_fields: [],
           missing_fields: [],
         };
         state = { ...state, ...resumePatch };
-        await buildApplyGraph(checkpointer, {
-          interruptAfter: ["open"],
-        }).updateState(config, resumePatch);
+        const resumeNode = routeAfter(state);
+        if (resumeNode !== "__end__") {
+          await buildApplyGraph(checkpointer, {
+            interruptAfter: [resumeNode],
+          }).updateState(config, resumePatch);
+        }
         await patchRun(state.run_id, {
           status: "running",
-          current_step: "prepare",
+          current_step: state.current_step,
         });
         await updateApplicationStatus({
           applicationId,

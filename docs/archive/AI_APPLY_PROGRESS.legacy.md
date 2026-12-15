@@ -1,15 +1,6 @@
-# AI APPLY HISTORY (pre-Part 0)
-
-Do not delete. Read only if a real run proves an old fix is broken.
-
-The text below is the working-instructions snapshot that lived in
-`Old_md_files/AI_APPLY_PROGRESS.md` before Part 0 condensed the live tracker.
-
----
-
 # AI APPLY: WORKING INSTRUCTIONS + PROGRESS
 
-(Old long history is kept in Old_md_files/AI_APPLY_PROGRESS.md. Do not delete it.
+(This archived copy is retained for historical reference; do not delete it.
 Read it only if a real run proves an old fix is broken.)
 
 # ROLE
@@ -20,7 +11,7 @@ resume parsing, job matching, manual apply. Deadline is tight.
 1. Read AGENTS.md in the project root: this Next.js version has breaking
    changes. Before editing any route handler / page / config, read the
    matching guide in node_modules/next/dist/docs/.
-2. Read this file fully, and AI_APPLY_MAP.md (if it exists). Do not redo
+2. Read this file fully, and `../automation/AI_APPLY_MAP.md` (if it exists). Do not redo
    anything marked done in the STATUS section unless a real run proves it
    broken. Do only the part I name.
 
@@ -63,13 +54,12 @@ E. No end-to-end real DRY_RUN has been shown to pass on Workable,
 # PARTS
 
 ## PART 0 - GROUND-TRUTH MAP (no behaviour change)
-1. Create (or update if it exists) AI_APPLY_MAP.md from REAL tools:
+1. Create (or update if it exists) `../automation/AI_APPLY_MAP.md` from REAL tools:
    - Migrations 017/018/019: check in the live DB (Supabase tool)
      whether each column/table exists (failure_reason, filled_fields,
      step-state columns). Report missing ones. Do NOT apply anything.
    - Tables used by the flow (job_applications, application_runs,
-     application_events, jobs_cache, profiles, resumes,
-     application_answers, user_saved_answers, ...): exact columns,
+     application_events, jobs_cache, profiles, ...): exact columns,
      types, nullable, RLS on/off, sample row (mask personal data), and
      resume storage bucket + path pattern.
    - Which Supabase client (anon vs service-role) each Inngest step uses
@@ -125,7 +115,7 @@ risky.
 
 ---
 
-# STATUS (snapshot at Part 0 start)
+# STATUS (update after every part; keep short)
 
 Tests: `npm test` | Types: `npx tsc --noEmit` | Last known: 362/362 pass (source-inspection heavy)
 
