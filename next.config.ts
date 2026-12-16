@@ -3,6 +3,17 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   /* config options here */
   serverExternalPackages: ["@browserbasehq/stagehand"],
+  // @browserbasehq/stagehand is externalized above, so it is required from
+  // node_modules at runtime. On Vercel the serverless output is trimmed by
+  // output file tracing, which can drop the package and crash the Inngest
+  // worker with "Cannot find package '@browserbasehq/stagehand'". Force the
+  // package (and its SDK dependency) into the trace for the Inngest route.
+  outputFileTracingIncludes: {
+    "/api/inngest": [
+      "./node_modules/@browserbasehq/stagehand/**/*",
+      "./node_modules/@browserbasehq/sdk/**/*",
+    ],
+  },
   experimental: {
     agentUpgrade: "security",
     // Résumé uploads go through a Server Action. The default body limit is 1MB,
