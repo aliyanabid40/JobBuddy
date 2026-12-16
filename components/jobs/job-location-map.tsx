@@ -2,24 +2,15 @@
 
 /**
  * @file components/jobs/job-location-map.tsx
- * Job location map dialog (Leaflet + OpenStreetMap).
+ * Job location map dialog (keyless Google Maps embed).
  *
- * Renders a two-layer map (base tiles + point layer with a popup) when a job's
- * location can be geocoded, and falls back to a Remote / Not-Found card when it
- * cannot. Leaflet touches `window`, so the map primitives are loaded with
- * `ssr: false`.
+ * Google's place database resolves the real business location, unlike the free
+ * OSM/Nominatim lookup which only returned an approximate city-centre pin. The
+ * map is shown when the job's location can be geocoded, otherwise it falls back
+ * to a Remote / Not-Found card.
  */
 
-import "leaflet/dist/leaflet.css";
-
 import * as React from "react";
-import dynamic from "next/dynamic";
-import type {
-  MapContainerProps,
-  TileLayerProps,
-  CircleMarkerProps,
-  PopupProps,
-} from "react-leaflet";
 import type { Job } from "@/lib/jobs/types";
 import {
   Dialog,
@@ -41,37 +32,28 @@ import {
 } from "lucide-react";
 import { normalizeWorkMode, cleanLocation, cleanJobTitle } from "@/lib/jobs/cleaner";
 
-const MapContainer = dynamic(
-  () => import("react-leaflet").then((m) => m.MapContainer),
-  { ssr: false }
-) as React.ComponentType<MapContainerProps>;
-
-const TileLayer = dynamic(
-  () => import("react-leaflet").then((m) => m.TileLayer),
-  { ssr: false }
-) as React.ComponentType<TileLayerProps>;
-
-const CircleMarker = dynamic(
-  () => import("react-leaflet").then((m) => m.CircleMarker),
-  { ssr: false }
-) as React.ComponentType<CircleMarkerProps>;
-
-const Popup = dynamic(() => import("react-leaflet").then((m) => m.Popup), {
-  ssr: false,
-}) as React.ComponentType<PopupProps>;
-
-/** Brand accent used for the map point. */
+/** Brand accent used for the match badge and the primary action. */
 const BRAND_LIME = "#A8F510";
 
 /**
  * Build a no-API-key Google Maps search URL. Opened in a new tab so the user
- * gets Google's full place detail (reviews, photos, hours, phone, directions),
- * which the free OpenStreetMap layer cannot provide.
+ * gets Google's full place detail (reviews, photos, hours, phone, directions).
  */
 function buildGoogleMapsUrl(query: string): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
     query.trim()
   )}`;
+}
+
+/**
+ * Keyless Google Maps embed URL (no API key required). Google's place database
+ * resolves the real business location, unlike the free OSM/Nominatim lookup
+ * which only returned an approximate city-centre pin.
+ */
+function buildGoogleMapsEmbedUrl(query: string): string {
+  return `https://maps.google.com/maps?q=${encodeURIComponent(
+    query.trim()
+  )}&t=m&z=15&ie=UTF8&iwloc=B&output=embed`;
 }
 
 type LocationState =
@@ -106,6 +88,7 @@ export function JobLocationMap({ job, onClose, matchScore }: JobLocationMapProps
       .filter(Boolean)
       .join(", ") || titleText;
   const googleMapsUrl = buildGoogleMapsUrl(mapsQuery);
+  const googleMapsEmbedUrl = buildGoogleMapsEmbedUrl(mapsQuery);
 
   React.useEffect(() => {
     if (isRemote) {
@@ -242,61 +225,21 @@ export function JobLocationMap({ job, onClose, matchScore }: JobLocationMapProps
           )}
 
           {state.status === "resolved" && (
-            <div className="h-[360px] sm:h-[440px] w-full overflow-hidden rounded-2xl border border-border">
-              <MapContainer
-                center={[state.lat, state.lng]}
-                zoom={13}
-                scrollWheelZoom
-                style={{ height: "100%", width: "100%" }}
+            <div className="relative h-[360px] sm:h-[440px] w-full overflow-hidden rounded-2xl border border-border">
+              <iframe
+                title={`Map showing ${titleText}${locationText ? ` at ${locationText}` : ""}`}
+                src={googleMapsEmbedUrl}
+                className="h-full w-full border-0"
+                loading="lazy"
+                allowFullScreen
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+              <div
+                className="absolute left-2 top-2 z-[400] rounded-lg px-2 py-1 text-[11px] font-bold text-black shadow-sm"
+                style={{ backgroundColor: BRAND_LIME }}
               >
-                {/* Layer 1: base map tiles */}
-                <TileLayer
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                />
-                {/* Layer 2: point layer */}
-                <CircleMarker
-                  center={[state.lat, state.lng]}
-                  radius={10}
-                  pathOptions={{
-                    color: BRAND_LIME,
-                    fillColor: BRAND_LIME,
-                    fillOpacity: 0.9,
-                    weight: 2,
-                  }}
-                >
-                  <Popup>
-                    <div className="min-w-[180px] space-y-1">
-                      <p className="text-sm font-bold text-foreground">
-                        {titleText}
-                      </p>
-                      <p className="text-xs text-muted-foreground">{job.company}</p>
-                      {locationText && (
-                        <p className="text-xs text-foreground">{locationText}</p>
-                      )}
-                      <p className="text-xs font-semibold text-accent-text">
-                        {matchPercent}% Match
-                      </p>
-                      <a
-                        href={targetUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-block text-xs font-semibold text-accent-text underline underline-offset-2"
-                      >
-                        Apply on Company Site
-                      </a>
-                      <a
-                        href={googleMapsUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-block text-xs font-semibold text-accent-text underline underline-offset-2"
-                      >
-                        Open in Google Maps
-                      </a>
-                    </div>
-                  </Popup>
-                </CircleMarker>
-              </MapContainer>
+                {matchPercent}% Match
+              </div>
             </div>
           )}
         </div>
